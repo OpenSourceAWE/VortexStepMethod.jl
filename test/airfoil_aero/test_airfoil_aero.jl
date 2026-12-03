@@ -463,6 +463,18 @@ end
     @test_throws ErrorException load_neuralfoil_model("medium"; weights_dir=partial)
 end
 
+@testset "load_neuralfoil_model from several tasks at once" begin
+    # A weights_dir no other test has loaded, so every task finds the cache cold
+    weights_dir = joinpath(dirname(pathof(VortexStepMethod)), "airfoil_aero", "data")
+    cold = mktempdir()
+    for file in ("nn-xxsmall.npz", "scaled_input_distribution.npz")
+        cp(joinpath(weights_dir, file), joinpath(cold, file))
+    end
+    tasks = [Threads.@spawn load_neuralfoil_model("xxsmall"; weights_dir=cold) for _ in 1:8]
+    models = fetch.(tasks)
+    @test all(model -> model === models[1], models)
+end
+
 @testset "generate_airfoils fits the wrapped contour it is handed" begin
     x_raw, y_raw = read_dat_coordinates(joinpath(@__DIR__, "data", "test_airfoil.dat"))
     x_fit, y_fit = shrink_wrap(x_raw, y_raw, ShrinkWrap(clearance=0.0))
