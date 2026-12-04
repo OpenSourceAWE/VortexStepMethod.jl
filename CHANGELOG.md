@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `compute_refined_section_interpolation!` gives mirror-symmetric weights on a
+  mirror-symmetric wing. It matched quarter-chord arc length counted from the first tip,
+  and the refined path is longer (billowing) or shorter (a curved wing) than the path
+  through the unrefined sections, so the weights drifted towards the other tip (up to
+  0.18 of a bay on the V3 geometry). Each refined section is now projected onto the
+  nearest unrefined bay.
+
 ## VortexStepMethod v6.1.0 2026-10-04
 
 ### Added
