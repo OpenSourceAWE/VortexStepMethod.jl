@@ -121,8 +121,7 @@ function plot_polar_data end
 """
     plot_combined_analysis(solver, body_aero, results; kwargs...)
 
-Create a combined analysis by calling `plot_geometry`, `plot_distribution`, and `plot_polars`
-in sequence.
+Draw the geometry, the spanwise distributions and the polars in one figure.
 
 # Arguments
 - `solver`: solver or vector of solvers
