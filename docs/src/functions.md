@@ -113,7 +113,7 @@ The plotting functions are implemented as [package extensions](https://pkgdocs.j
 ```@docs
 plot_geometry
 plot_distribution
-MakieControlPlots.plot_polars(::AbstractVector{<:Solver}, ::AbstractVector{<:BodyAerodynamics}, ::Any)
+Main.MakieControlPlots.plot_polars(::AbstractVector{<:Solver}, ::AbstractVector{<:BodyAerodynamics}, ::Any)
 plot_polar_data
 plot_combined_analysis
 plot_section_polars
