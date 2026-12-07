@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- BREAKING: the Li/Gaunaa spanwise artificial viscosity is on by default (`is_with_artificial_viscosity = true` in `SolverSettings`, which `Solver` now takes its default from). A LOOP solve in which any panel's lift slope turns negative gives different results; one where every slope stays positive gives the same results but takes 1.3–1.5 times as long. NONLIN solves are unchanged. Set `is_with_artificial_viscosity = false` for the previous behaviour, which is also the Python VSM's default.
+
 ## VortexStepMethod v6.2.0 2026-12-07
 
 ### Changed
