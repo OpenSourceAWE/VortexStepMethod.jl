@@ -1,0 +1,201 @@
+"Angles [rad] a polar without its own table is split over: -30° to 60° in 0.25° steps."
+const SPLIT_ALPHAS = collect(deg2rad.(-30.0:0.25:60.0))
+
+"""
+    split_polar!(panel)
+
+Split the panel's lift polar into attached and fully separated flow, read at the table's
+own angles (a fixed grid for `POLY`) and the panel's stored `delta`. Attached lift is
+linear through the zero-lift angle at the slope `max(cl/(α - α0))`; separated lift is
+the Kirchhoff value of Hansen, Gaunaa & Madsen (Risø-R-1354), lowered where needed so it
+never falls as the angle grows away from zero lift. A polar that never rises through zero
+lift is left unsplit, its `lift_slope` `NaN`.
+"""
+function split_polar!(panel::Panel)
+    panel.aero_model == INVISCID && return unsplit!(panel, 2π, 0.0)
+    alphas = split_knots!(panel.split_alphas, panel.cl_interp)
+    lift = resize!(panel.separated_lift, length(alphas))
+    for i in eachindex(alphas)
+        lift[i] = ForwardDiff.value(static_cl(panel, alphas[i]))
+    end
+    alpha_zero = zero_lift_alpha(alphas, lift)
+    isnothing(alpha_zero) && return unsplit!(panel, NaN, NaN)
+    slope = steepest_lift_slope(alphas, lift, alpha_zero)
+    for i in eachindex(alphas)
+        lift[i] = kirchhoff_separated_cl(lift[i], slope * (alphas[i] - alpha_zero))
+    end
+    rising_from_zero_lift!(lift, alphas, alpha_zero)
+    panel.lift_slope, panel.zero_lift_alpha = slope, alpha_zero
+    return nothing
+end
+
+"""
+    split_knots!(alphas, cl_interp) -> alphas
+
+Write into `alphas` the angles [rad] a lift polar is split at: its table's own, or
+[`SPLIT_ALPHAS`](@ref) for a panel without a table.
+"""
+split_knots!(alphas, ::Nothing) = copyto!(resize!(alphas, length(SPLIT_ALPHAS)), SPLIT_ALPHAS)
+function split_knots!(alphas, cl_interp::Interpolations.Extrapolation)
+    knots = cl_interp.itp.knots[1]
+    return copyto!(resize!(alphas, length(knots)), knots)
+end
+
+"""
+    unsplit!(panel, lift_slope, zero_lift_alpha)
+
+Give the panel attached lift of `lift_slope` [1/rad] through `zero_lift_alpha` [rad] and
+no separated lift: its table, kept at its length, reads `NaN`.
+"""
+function unsplit!(panel::Panel, lift_slope, zero_lift_alpha)
+    panel.lift_slope, panel.zero_lift_alpha = lift_slope, zero_lift_alpha
+    fill!(panel.separated_lift, NaN)
+    return nothing
+end
+
+"""
+    zero_lift_alpha(alphas, cl) -> Union{Float64, Nothing}
+
+The angle [rad] nearest zero at which the lift `cl`, sampled at ascending `alphas`,
+rises through zero, interpolated linearly; `nothing` if it never does.
+"""
+function zero_lift_alpha(alphas, cl)
+    nearest = nothing
+    for i in 1:(length(alphas) - 1)
+        cl[i] <= 0 < cl[i + 1] || continue
+        crossing = alphas[i] - cl[i] * (alphas[i + 1] - alphas[i]) / (cl[i + 1] - cl[i])
+        (isnothing(nearest) || abs(crossing) < abs(nearest)) && (nearest = crossing)
+    end
+    return nearest
+end
+
+"""
+    steepest_lift_slope(alphas, cl, alpha_zero)
+
+The largest `cl/(α - alpha_zero)` over the sampled `alphas` [rad], so attached lift is
+never below the polar.
+"""
+function steepest_lift_slope(alphas, cl, alpha_zero)
+    slope = -Inf
+    for i in eachindex(alphas)
+        alphas[i] == alpha_zero || (slope = max(slope, cl[i] / (alphas[i] - alpha_zero)))
+    end
+    return slope
+end
+
+"""
+    kirchhoff_separated_cl(cl, attached)
+
+Fully separated lift where the static lift `cl` and the attached lift `attached` meet
+`cl = attached·((1 + √f)/2)²`: `attached·(1 + 3√f)/(4(1 + √f))`, and `cl` itself where
+the flow is fully separated.
+"""
+function kirchhoff_separated_cl(cl, attached)
+    iszero(attached) && return zero(cl)
+    ratio = cl / attached
+    ratio <= 1 / 4 && return cl
+    root = 2 * sqrt(min(ratio, 1)) - 1
+    return attached * (1 + 3root) / (4 * (1 + root))
+end
+
+"""
+    rising_from_zero_lift!(lift, alphas, alpha_zero)
+
+Lower `lift` above `alpha_zero` to its least value at any larger angle, and raise it
+below to its greatest at any smaller one, so it never falls as `alphas` grow.
+"""
+function rising_from_zero_lift!(lift, alphas, alpha_zero)
+    for i in (length(alphas) - 1):-1:1
+        alphas[i] >= alpha_zero && (lift[i] = min(lift[i], lift[i + 1]))
+    end
+    for i in 2:length(alphas)
+        alphas[i] < alpha_zero && (lift[i] = max(lift[i], lift[i - 1]))
+    end
+    return lift
+end
+
+"""
+    attached_cl(panel, alpha)
+
+Lift coefficient of fully attached flow at `alpha` [rad], linear in the angle.
+"""
+attached_cl(panel::Panel, alpha) = panel.lift_slope * (alpha - panel.zero_lift_alpha)
+
+"""
+    separated_cl(panel, alpha, delta=panel.delta)
+
+Lift coefficient of fully separated flow at `alpha` [rad], linear between the angles the
+polar was split at and held at its ends; `delta` is accepted for symmetry with
+[`static_cl`](@ref), and the split is the one at the panel's stored deflection.
+"""
+separated_cl(panel::Panel, alpha) = separated_cl(panel, alpha, panel.delta)
+function separated_cl(panel::Panel{Tp}, alpha::Ta, delta) where {Tp, Ta}
+    R = promote_type(Tp, Ta)
+    alphas, lift = panel.split_alphas, panel.separated_lift
+    isempty(alphas) && return R(attached_cl(panel, alpha) / 2)
+    alpha <= alphas[1] && return R(lift[1])
+    alpha >= alphas[end] && return R(lift[end])
+    i = searchsortedlast(alphas, alpha)
+    weight = (alpha - alphas[i]) / (alphas[i + 1] - alphas[i])
+    return R(lift[i] + weight * (lift[i + 1] - lift[i]))
+end
+
+"""
+    static_separation(panel, alpha, delta=panel.delta)
+
+The separation `f` at which [`separation_lift`](@ref) gives the static polar at `alpha`
+[rad]: 1 for attached flow and 0 for fully separated flow.
+"""
+static_separation(panel::Panel, alpha) = static_separation(panel, alpha, panel.delta)
+function static_separation(panel::Panel, alpha, delta)
+    separated = separated_cl(panel, alpha, delta)
+    span = attached_cl(panel, alpha) - separated
+    iszero(span) && return one(span)
+    return clamp((static_cl(panel, alpha, delta) - separated) / span, 0, 1)
+end
+
+"""
+    separation_lift(separation, attached, separated)
+
+Lift coefficient at separation `f`, between the `attached` and `separated` lift.
+"""
+separation_lift(separation, attached, separated) =
+    separation * attached + (1 - separation) * separated
+
+"""
+    settle_separation!(solver, body_aero, separation; relaxation=0.5, tol=1e-4,
+                       max_iterations=200, throw_on_fail=true) -> Vector
+
+Solve `body_aero` on the stall branch its panels reach from `separation`, one value per
+panel: each pass solves the circulation with every panel holding its separation, then
+moves it by `relaxation` toward the [`static_separation`](@ref) at the angle the pass
+found, until every panel is within `tol` of it. Returns the panels' separation, which they
+keep, and `solver.sol` holds the solution at it. Throws a [`SolveFailure`](@ref) if a solve
+or the settling misses its tolerance, unless `throw_on_fail` is false.
+"""
+function settle_separation!(solver::Solver, body_aero::BodyAerodynamics, separation;
+                            relaxation=0.5, tol=1e-4, max_iterations=200,
+                            throw_on_fail=true)
+    panels = body_aero.panels
+    length(separation) == length(panels) ||
+        throw(DimensionMismatch("One separation per panel: got $(length(separation)) " *
+            "for $(length(panels)) panels."))
+    for (panel, value) in zip(panels, separation)
+        panel.separation = value
+    end
+    for _ in 1:max_iterations
+        solve!(solver, body_aero; throw_on_fail)
+        alphas = solver.lr.alpha_dist
+        maximum(abs.(separation_offset.(panels, alphas))) < tol &&
+            return [panel.separation for panel in panels]
+        for (panel, alpha) in zip(panels, alphas)
+            panel.separation += relaxation * separation_offset(panel, alpha)
+        end
+    end
+    throw_on_fail && throw(SolveFailure("The separation did not settle in " *
+        "$max_iterations passes."))
+    return [panel.separation for panel in panels]
+end
+
+"How far the panel's held separation is from the static separation at `alpha` [rad]."
+separation_offset(panel::Panel, alpha) = static_separation(panel, alpha) - panel.separation

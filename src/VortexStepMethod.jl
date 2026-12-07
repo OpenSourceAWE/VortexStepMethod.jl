@@ -35,6 +35,8 @@ export BodyAerodynamics
 export Solver, VSMSolution, linearize, solve, solve!, solve_base!, calc_forces!
 export stability_derivatives, trim_angle
 export SolveFailure
+export attached_cl, separated_cl, separation_lift, settle_separation!, static_cl,
+       static_separation
 export calculate_results
 export add_section!, apparent_wind, set_va!, section_pitch_rate
 export calculate_projected_area, calculate_span
@@ -443,6 +445,7 @@ include("panel.jl")
 include("body_aerodynamics.jl")
 include("wake.jl")
 include("solver.jl")
+include("separation.jl")
 include("stability.jl")
 
 include("plotting_helpers.jl")

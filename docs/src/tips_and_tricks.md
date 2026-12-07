@@ -33,6 +33,20 @@ This approach is useful for:
 - Cases where physical structure doesn't align with uniform panel distribution
 - Dynamic simulations where you have fewer structural segments than panels needed for accurate VSM aerodynamics. For example, a 6-segment structural model can be combined with 40-panel aerodynamics, with loads automatically mapped back to the 6 structural segments.
 
+## Stall branch
+Past stall the circulation can have more than one solution at one inflow: an attached branch, and a stalled one in which some panels are held past their stall angle by the downwash they change on their neighbours. Which one `solve!` returns then depends on the circulation it starts from.
+
+Every polar is split, when its panel is built and whenever its table is rewritten, into attached lift (linear through the zero-lift angle), fully separated lift (Hansen, Gaunaa & Madsen's Kirchhoff value, made never to fall with angle) and the separation `f` at which their blend `f·cl_att + (1 - f)·cl_sep` gives the polar back: [`attached_cl`](@ref), [`separated_cl`](@ref), [`static_separation`](@ref), [`separation_lift`](@ref). A panel whose `separation` is set holds it: its lift is that blend, which never falls with angle, so a solve gives one answer from any starting circulation. `NaN`, the default, reads the polar itself ([`static_cl`](@ref)).
+
+[`settle_separation!`](@ref) chooses the branch from the separation instead: starting every panel at `1` finds the branch reached from attached flow, at `0` the one reached from separated flow, and the returned separations say which panels are stalled.
+
+```julia
+attached = settle_separation!(solver, body_aero, ones(length(body_aero.panels)))
+stalled = settle_separation!(solver, body_aero, zeros(length(body_aero.panels)))
+```
+
+A time simulation gets the same choice from physics by integrating `df/dt = (f_st(α) - f)/τ` for each panel and setting `separation` before each solve.
+
 ## RAM-air kite model
 If running the example `ram_air_kite.jl` fails, try to run the `cleanup.jl` script and then try again. Background: this example caches the calculated polars. Reading cached polars can fail after an update.
 

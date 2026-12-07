@@ -108,6 +108,16 @@ trim_angle
 calculate_results
 ```
 
+## Stall branch and separation
+```@docs
+settle_separation!
+static_cl
+attached_cl
+separated_cl
+static_separation
+separation_lift
+```
+
 ## Main Plotting Functions
 The plotting functions are implemented as [package extensions](https://pkgdocs.julialang.org/v1.11/creating-packages/#Conditional-loading-of-code-in-packages-(Extensions)). They are available once a Makie backend (`GLMakie` or `CairoMakie`) and `MakieControlPlots` are loaded before `VortexStepMethod`. The examples use `GLMakie`.
 ```@docs

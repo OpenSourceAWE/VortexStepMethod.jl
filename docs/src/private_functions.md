@@ -123,6 +123,15 @@ update_non_deformed_sections!
 ```@docs
 calculate_new_aero_data
 set_polar!
+split_polar!
+split_knots!
+unsplit!
+zero_lift_alpha
+steepest_lift_slope
+kirchhoff_separated_cl
+rising_from_zero_lift!
+separation_offset
+SPLIT_ALPHAS
 refresh_polar!
 polar_column!
 polar_model
