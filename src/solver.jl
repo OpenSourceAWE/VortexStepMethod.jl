@@ -88,6 +88,15 @@ end
     v_span_dist::MVector{P, T}       = zeros(MVector{P, T})
 end
 
+# Work buffers of the artificial viscosity, sized once per solver.
+@with_kw struct ViscosityBuffers{P, T}
+    laplacian::Matrix{T}        = build_spanwise_laplacian!(zeros(T, P, P), P)
+    viscosity_matrix::Matrix{T} = zeros(T, P, P)
+    lift_slope::Vector{T}       = zeros(T, P)
+    mu_dist::Vector{T}          = zeros(T, P)
+    gamma_target::Vector{T}     = zeros(T, P)
+end
+
 @with_kw struct BaseResult{P, T}
     va_dist::MVector{P, T} = zeros(MVector{P, T})
     va_unit_dist::Matrix{T} = zeros(T, P, 3)
@@ -121,14 +130,17 @@ Main solver structure for the Vortex Step Method.See also: [`solve`](@ref)
 - `relaxation_factor`::Float64 = 0.03: Relaxation factor for convergence 
 
 ## Artificial viscosity settings
-- `is_with_artificial_viscosity`::Bool = false: Enable the Li/Gaunaa spanwise artificial
-    viscosity (TORQUE 2026) for post-stall stabilization in the LOOP solver
+- `is_with_artificial_viscosity`::Bool = true: Apply the Li/Gaunaa spanwise artificial
+    viscosity (TORQUE 2026) to post-stall panels in the LOOP solver
 - `artificial_viscosity_factor`::Float64 = 0.035: Coefficient k in the viscosity scaling
     (the conservative envelope from the paper)
 
+Both default to their [`SolverSettings`](@ref) values.
+
 ## Additional settings
 - `type_initial_gamma_distribution`::InitialGammaDistribution = ZEROS: see: [`InitialGammaDistribution`](@ref)
-- `use_gamma_prev`::Bool = true: reuse provided previous gamma as initial guess when available
+- `use_gamma_prev`::Bool = true: start a solve handed no circulation from the previous
+    solve's circulation
 - `core_radius_fraction`::Float64 = 0.05: Bound vortex core cut-off, as a fraction of the
     filament length, following Damiani et al. (2019)
 - mu::Float64 = 1.81e-5: Dynamic viscosity [N·s/m²]
@@ -163,8 +175,8 @@ sol::VSMSolution = VSMSolution(): The result of calling [`solve!`](@ref)
     nonlin_ipiv::Vector{LinearAlgebra.BlasInt} = zeros(LinearAlgebra.BlasInt, P)
 
     # Li/Gaunaa spanwise artificial viscosity (TORQUE 2026) settings
-    is_with_artificial_viscosity::Bool = false
-    artificial_viscosity_factor::T = T(0.035)
+    is_with_artificial_viscosity::Bool = SolverSettings().is_with_artificial_viscosity
+    artificial_viscosity_factor::T = T(SolverSettings().artificial_viscosity_factor)
 
     # Additional settings
     type_initial_gamma_distribution::InitialGammaDistribution = ZEROS
@@ -181,6 +193,7 @@ sol::VSMSolution = VSMSolution(): The result of calling [`solve!`](@ref)
     # Intermediate results
     lr::LoopResult{P, T} = LoopResult{P, T}()
     br::BaseResult{P, T} = BaseResult{P, T}()
+    viscosity::ViscosityBuffers{P, T} = ViscosityBuffers{P, T}()
     cache::Vector{PreallocationTools.LazyBufferCache{typeof(identity), typeof(identity)}} = [LazyBufferCache() for _ in 1:8]
     cache_base::Vector{PreallocationTools.LazyBufferCache{typeof(identity), typeof(identity)}}  = [LazyBufferCache()]
     cache_lin::Vector{PreallocationTools.LazyBufferCache{typeof(identity), typeof(identity)}} = [LazyBufferCache() for _ in 1:4]
@@ -290,7 +303,7 @@ finite_full(x::ForwardDiff.Dual) =
     isfinite(ForwardDiff.value(x)) && all(isfinite, ForwardDiff.partials(x))
 
 """
-    solve!(solver::Solver, body_aero::BodyAerodynamics, gamma_distribution=solver.sol.gamma_distribution; 
+    solve!(solver::Solver, body_aero::BodyAerodynamics, gamma_distribution=nothing; 
           log=false, reference_point=solver.reference_point, moment_frac=0.1,
           throw_on_fail=false)
 
@@ -301,7 +314,9 @@ Main solving routine for the aerodynamic model. Reference point is in the kite a
 # Arguments:
 - solver::Solver: The solver to use, could be a VSM or LLT solver. See: [`Solver`](@ref)
 - body_aero::BodyAerodynamics: The aerodynamic body. See: [`BodyAerodynamics`](@ref)
-- gamma_distribution: Initial circulation vector or nothing; Length: Number of segments. [m²/s]
+- gamma_distribution: Initial circulation vector, or `nothing` to start from the previous
+  solve's circulation (`solver.use_gamma_prev`) or else the configured initial
+  distribution; Length: Number of segments. [m²/s]
 
 # Keyword Arguments:
 - log=false: If true, print the number of iterations and other info.
@@ -314,11 +329,13 @@ Main solving routine for the aerodynamic model. Reference point is in the kite a
 The solution of type [`VSMSolution`](@ref), whose `solver_status` is `FAILURE` when the
 circulation loop missed the solver's tolerances.
 """
-function solve!(solver::Solver{P, U, T}, body_aero::BodyAerodynamics, gamma_distribution=solver.sol.gamma_distribution;
+function solve!(solver::Solver{P, U, T}, body_aero::BodyAerodynamics, gamma_distribution=nothing;
         log=false, reference_point=solver.reference_point, moment_frac=0.1,
         throw_on_fail=false) where {P, U, T}
 
-    # calculate intermediate result
+    if isnothing(gamma_distribution) && solver.use_gamma_prev
+        gamma_distribution = solver.sol.gamma_distribution
+    end
     solve_base!(solver, body_aero, gamma_distribution; log)
     gamma_new = solver.lr.gamma_new
     if !isnothing(solver.sol.gamma_distribution)
@@ -650,10 +667,10 @@ end
 
 Converge the circulation distribution and leave it in `solver.lr.gamma_new`, without
 turning it into forces. Fills the solver's panel arrays, builds the AIC matrices,
-starts from `gamma_distribution` (or an elliptical/zero guess when it is `nothing` or
-`solver.use_gamma_prev` is false) and iterates; a `LOOP` solver that fails to converge
-retries once with half the relaxation factor. The circulation half of [`solve!`](@ref),
-paired with [`calc_forces!`](@ref). Returns `nothing`.
+starts from `gamma_distribution` (or an elliptical/zero guess when it is `nothing`) and
+iterates; a `LOOP` solver that fails to converge retries once with half the relaxation
+factor. The circulation half of [`solve!`](@ref), paired with [`calc_forces!`](@ref).
+Returns `nothing`.
 """
 function solve_base!(solver::Solver{P, U, T}, body_aero::BodyAerodynamics, gamma_distribution=nothing;
                log=false) where {P, U, T}
@@ -702,10 +719,7 @@ function solve_base!(solver::Solver{P, U, T}, body_aero::BodyAerodynamics, gamma
 
     # Initialize gamma distribution
     gamma_initial = solver.cache_base[1][solver.sol._chord_dist]
-    if isnothing(gamma_distribution) || !solver.use_gamma_prev
-        if !isnothing(gamma_distribution) && !solver.use_gamma_prev
-            @debug "Ignoring provided gamma_distribution because use_gamma_prev=false"
-        end
+    if isnothing(gamma_distribution)
         if solver.type_initial_gamma_distribution == ELLIPTIC
             calculate_circulation_distribution_elliptical_wing(gamma_initial, body_aero)
         else
@@ -849,20 +863,20 @@ function local_lift_slope!(slopes, panels, alpha_dist, delta=deg2rad(0.5))
 end
 
 """
-    apply_artificial_viscosity!(gamma, panels, alpha_dist, laplacian, viscosity_matrix,
-                                lift_slope, mu_dist, gamma_target, planform_area, factor)
+    apply_artificial_viscosity!(gamma, buffers::ViscosityBuffers, panels, alpha_dist,
+                                planform_area, factor)
 
 Apply one implicit Li/Gaunaa artificial-viscosity step to `gamma` in place and return
 `true` when it fired. The per-panel viscosity is
 `mu_i = max(0, -factor * planform_area * Cl'_i / width_i^2)`, with the local lift slope
-`Cl'_i` from [`local_lift_slope!`](@ref) evaluated at `alpha_dist`. When any panel is
-post-stall (`mu_i > 0`), `gamma` is replaced by the solution of
-`(I - diag(mu) L) gamma = gamma`, with `L` the spanwise Laplacian in `laplacian`
-(see [`build_spanwise_laplacian!`](@ref)); otherwise `gamma` is left unchanged. The
-remaining arguments are preallocated work buffers reused across iterations.
+`Cl'_i` from [`local_lift_slope!`](@ref) evaluated at `alpha_dist`. When any panel has a
+negative local slope (`mu_i > 0`), `gamma` is replaced by the solution of
+`(I - diag(mu) L) gamma = gamma`, with `L` the spanwise Laplacian of `buffers`
+(see [`build_spanwise_laplacian!`](@ref)); otherwise `gamma` is left unchanged.
 """
-function apply_artificial_viscosity!(gamma, panels, alpha_dist, laplacian, viscosity_matrix,
-        lift_slope, mu_dist, gamma_target, planform_area, factor)
+function apply_artificial_viscosity!(gamma, buffers::ViscosityBuffers, panels, alpha_dist,
+        planform_area, factor)
+    (; laplacian, viscosity_matrix, lift_slope, mu_dist, gamma_target) = buffers
     n_panels = length(panels)
     local_lift_slope!(lift_slope, panels, alpha_dist)
     any_stalled = false
@@ -897,9 +911,8 @@ Jacobian, backtracked until it reduces the residual.
 When `solver.is_with_artificial_viscosity` is set, the LOOP solver replaces the
 explicit target `F(gamma)` with the implicit Li/Gaunaa solution
 `(I - diag(mu) L) gamma = F(gamma)` before relaxation, stabilizing post-stall
-distributions. The Python reference gates this on precomputed per-panel stall
-angles; here the polar is an interpolation object, so the expensive linear solve
-is gated on `any(mu > 0)` instead, which is behaviourally identical.
+distributions. It fires where any panel's local lift slope is negative, see
+[`apply_artificial_viscosity!`](@ref).
 """
 function gamma_loop!(
     solver::Solver{P, U, T},
@@ -1028,20 +1041,7 @@ function gamma_loop!(
     end
 
     if solver.solver_type == LOOP
-        # Work buffers allocated once: the geometry is frozen during iteration.
-        use_viscosity = solver.is_with_artificial_viscosity
-        laplacian        = use_viscosity ? zeros(T, n_panels, n_panels) : zeros(T, 0, 0)
-        viscosity_matrix = use_viscosity ? zeros(T, n_panels, n_panels) : zeros(T, 0, 0)
-        lift_slope       = use_viscosity ? zeros(T, n_panels) : zeros(T, 0)
-        mu_dist          = use_viscosity ? zeros(T, n_panels) : zeros(T, 0)
-        gamma_target     = use_viscosity ? zeros(T, n_panels) : zeros(T, 0)
-        planform_area    = zero(T)
-        if use_viscosity
-            build_spanwise_laplacian!(laplacian, n_panels)
-            @inbounds for i in 1:n_panels
-                planform_area += panels[i].width * chord_dist[i]
-            end
-        end
+        planform_area = sum(i -> panels[i].width * chord_dist[i], 1:n_panels)
 
         function f_loop!(gamma_new, gamma)
             gamma .= gamma_new
@@ -1068,13 +1068,9 @@ function gamma_loop!(
                 cl_dist,
                 chord_dist,
             )
-            # Gate the linear solve on any(mu > 0): fires exactly in post-stall.
-            if use_viscosity
-                apply_artificial_viscosity!(
-                    gamma_new, panels, solver.lr.alpha_dist, laplacian,
-                    viscosity_matrix, lift_slope, mu_dist, gamma_target,
-                    planform_area, solver.artificial_viscosity_factor,
-                )
+            if solver.is_with_artificial_viscosity
+                apply_artificial_viscosity!(gamma_new, solver.viscosity, panels,
+                    solver.lr.alpha_dist, planform_area, solver.artificial_viscosity_factor)
             end
 
             @. gamma_new = (1 - relaxation_factor) * gamma + relaxation_factor * gamma_new
