@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## VortexStepMethod v6.2.0 2026-12-07
 
 ### Added
 
@@ -8,7 +8,7 @@
 
 ### Changed
 
-- `plot_polars` is now MakieControlPlots' function, and VortexStepMethod's plotting extension adds a method to it for vectors of solvers and `BodyAerodynamics`, so `using VortexStepMethod, MakieControlPlots` no longer leaves `plot_polars` undefined. Plain `plot_polars(...)` calls keep working. Calls written `VortexStepMethod.plot_polars(...)` have to become `MakieControlPlots.plot_polars(...)` or plain `plot_polars(...)`, and scripts that load MakieControlPlots with `import` have to switch to `using`. Requires MakieControlPlots 0.1.28.
+- `plot_polars` is now MakieControlPlots' function, and VortexStepMethod's plotting extension adds a method to it for vectors of solvers and `BodyAerodynamics`, so `using VortexStepMethod, MakieControlPlots` no longer leaves `plot_polars` undefined. Plain `plot_polars(...)` calls keep working when they pass vectors of solvers and of `BodyAerodynamics`, as every example does; tuples no longer match. Calls written `VortexStepMethod.plot_polars(...)` have to become `MakieControlPlots.plot_polars(...)` or plain `plot_polars(...)`, and scripts that load MakieControlPlots with `import` have to switch to `using`. Requires MakieControlPlots 0.1.28.
 
 ### Fixed
 
