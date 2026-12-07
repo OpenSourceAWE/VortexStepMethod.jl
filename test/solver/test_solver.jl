@@ -310,14 +310,10 @@ roughness(v) = sum(abs, @views v[1:end-2] .- 2 .* v[2:end-1] .+ v[3:end])
     body_aero = BodyAerodynamics([poststall_wing])
     panels = body_aero.panels
     n = length(panels)
-
-    laplacian = zeros(n, n)
-    VortexStepMethod.build_spanwise_laplacian!(laplacian, n)
-    viscosity_matrix = zeros(n, n)
-    lift_slope = zeros(n)
-    mu_dist = zeros(n)
-    gamma_target = zeros(n)
+    buffers = VortexStepMethod.ViscosityBuffers{n, Float64}()
     planform_area = sum(p.width * p.chord for p in panels)
+    viscosity!(gamma, alpha) = VortexStepMethod.apply_artificial_viscosity!(gamma, buffers,
+        panels, alpha, planform_area, 0.035)
 
     spiky() = [isodd(i) ? 1.0 : -1.0 for i in 1:n]
     attached = fill(deg2rad(2.0), n)
@@ -326,33 +322,22 @@ roughness(v) = sum(abs, @views v[1:end-2] .- 2 .* v[2:end-1] .+ v[3:end])
     # Attached flow: the local slope is positive everywhere, so mu stays zero,
     # the solve is skipped, and gamma is returned untouched.
     gamma_attached = spiky()
-    fired_attached = VortexStepMethod.apply_artificial_viscosity!(gamma_attached,
-        panels, attached, laplacian, viscosity_matrix, lift_slope, mu_dist,
-        gamma_target, planform_area, 0.035)
-    @test !fired_attached
+    @test !viscosity!(gamma_attached, attached)
     @test gamma_attached == spiky()
 
     # Post-stall: the solve fires and smooths the sawtooth.
     gamma_stalled = spiky()
     rough_before = roughness(gamma_stalled)
-    fired_stalled = VortexStepMethod.apply_artificial_viscosity!(gamma_stalled,
-        panels, post_stall, laplacian, viscosity_matrix, lift_slope, mu_dist,
-        gamma_target, planform_area, 0.035)
-    @test fired_stalled
+    @test viscosity!(gamma_stalled, post_stall)
     @test roughness(gamma_stalled) < rough_before
 
     # The attached (hot) path must not allocate.
     gamma_alloc = spiky()
-    VortexStepMethod.apply_artificial_viscosity!(gamma_alloc, panels, attached,
-        laplacian, viscosity_matrix, lift_slope, mu_dist, gamma_target,
-        planform_area, 0.035)
-    allocs = @allocated VortexStepMethod.apply_artificial_viscosity!(gamma_alloc,
-        panels, attached, laplacian, viscosity_matrix, lift_slope, mu_dist,
-        gamma_target, planform_area, 0.035)
-    @test allocs == 0
+    viscosity!(gamma_alloc, attached)
+    @test (@allocated viscosity!(gamma_alloc, attached)) == 0
 end
 
-@testset "solve! artificial viscosity: attached no-op, post-stall finite" begin
+@testset "solve! artificial viscosity: attached no-op and allocation-free, post-stall finite" begin
     body_aero = BodyAerodynamics([poststall_wing])
     solver_off = Solver(poststall_wing.n_panels, poststall_wing.n_unrefined_sections;
         solver_type=LOOP, aerodynamic_model_type=VSM, is_with_artificial_viscosity=false)
@@ -365,11 +350,31 @@ end
     set_va!(body_aero, [10.0, 0.0, 0.0])
     gamma_on = copy(solve!(solver_on, body_aero).gamma_distribution)
     @test gamma_on == gamma_off
+    @test (@allocated solve!(solver_on, body_aero)) ==
+          (@allocated solve!(solver_off, body_aero))
 
     # High angle of attack: the viscosity path runs and stays finite.
     set_va!(body_aero, [10.0 * cosd(20), 0.0, 10.0 * sind(20)])
     sol = solve!(solver_on, body_aero)
     @test all(isfinite, sol.gamma_distribution)
+end
+
+@testset "a default solve smooths the post-stall sawtooth" begin
+    settings = SolverSettings()
+    @test settings.is_with_artificial_viscosity
+    @test Solver(3, 2).is_with_artificial_viscosity
+    @test Solver(3, 2).artificial_viscosity_factor == settings.artificial_viscosity_factor
+
+    body_aero = BodyAerodynamics([poststall_wing])
+    set_va!(body_aero, [10.0 * cosd(18), 0.0, 10.0 * sind(18)])
+    n_panels, n_sections = poststall_wing.n_panels, poststall_wing.n_unrefined_sections
+    start = zeros(n_panels)
+    plain = solve!(Solver(n_panels, n_sections; is_with_artificial_viscosity=false),
+        body_aero, start)
+    rough_plain = roughness(plain.gamma_distribution)
+    default = solve!(Solver(n_panels, n_sections), body_aero, start)
+    @test default.solver_status == FEASIBLE
+    @test roughness(default.gamma_distribution) < 0.1 * rough_plain
 end
 
 @testset "solve! reports a solve that missed the tolerances" begin
