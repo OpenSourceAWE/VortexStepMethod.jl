@@ -1579,7 +1579,7 @@ version = "0.24.13"
 
 [[deps.MakieControlPlots]]
 deps = ["CairoMakie", "Dates", "GLMakie", "GridLayoutBase", "InteractiveUtils", "JLD2", "LaTeXStrings", "Makie", "Pkg", "PrecompileTools", "Printf", "StaticArraysCore"]
-git-tree-sha1 = "532bedb612003a6a42903b28d79f9e7def857da1"
+git-tree-sha1 = "7163b0b6e2f18f07d5f96a4ba98edbc9e762e814"
 repo-rev = "agent/VortexStepMethod.jl-433"
 repo-url = "https://github.com/OpenSourceAWE/MakieControlPlots.jl"
 uuid = "6d616b69-6563-4f6e-8472-6f6c706c6f74"
@@ -2801,7 +2801,7 @@ version = "1.28.0"
 deps = ["Arrow", "Colors", "DefaultApplication", "DelimitedFiles", "DifferentiationInterface", "FiniteDiff", "ForwardDiff", "Interpolations", "LaTeXStrings", "LinearAlgebra", "Logging", "Measures", "NPZ", "NonlinearSolve", "Parameters", "Pkg", "PreallocationTools", "PrecompileTools", "Printf", "RecursiveArrayTools", "SciMLBase", "Serialization", "StaticArrays", "Statistics", "StructMapping", "Timers", "Xfoil", "YAML"]
 path = "."
 uuid = "ed3cd733-9f0f-46a9-93e0-89b8d4998dd9"
-version = "6.1.0"
+version = "6.2.0"
 weakdeps = ["MakieControlPlots"]
 
     [deps.VortexStepMethod.extensions]
