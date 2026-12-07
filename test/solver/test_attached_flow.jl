@@ -78,4 +78,17 @@ end
         @test all(result.stalled > 0 for result in results)
         @test all(isapprox(result.gamma, results[1].gamma; rtol=1e-6) for result in results)
     end
+
+    @testset "linearize differentiates the attached solution" begin
+        wing, body_aero = stall_wing(13)
+        solver = Solver(wing.n_panels, wing.n_unrefined_sections; rtol=1e-10,
+                        attached_flow=true)
+        va_vec = 15.0 .* [cosd(13), 0.0, sind(13)]
+        jacobian_by(backend) = first(VortexStepMethod.linearize(solver, body_aero, va_vec;
+            theta_idxs=nothing, va_vec_idxs=1:3, aero_coeffs=true, backend,
+            fd_absstep=1e-5, fd_relstep=1e-5))
+        jac_fwd = jacobian_by(VortexStepMethod.AutoForwardDiff())
+        jac_fd = jacobian_by(nothing)
+        @test maximum(abs.(jac_fwd .- jac_fd)) / maximum(abs, jac_fwd) < 1e-3
+    end
 end

@@ -184,23 +184,6 @@ end
 end
 
 """
-    stall_angle(panel) -> Float64
-
-The angle of attack [rad] at the first maximum of the panel's lift coefficient above
-zero, scanned in 0.1° steps up to 50°; `Inf` where its lift does not fall in that range.
-"""
-function stall_angle(panel::Panel)
-    step = deg2rad(0.1)
-    cl_prev = calculate_cl(panel, 0.0)
-    for alpha in step:step:deg2rad(50)
-        cl = calculate_cl(panel, alpha)
-        cl < cl_prev && return alpha - step
-        cl_prev = cl
-    end
-    return Inf
-end
-
-"""
     unrefined_section_range(body_aero::BodyAerodynamics, wing_idx)
 
 Indices of the unrefined sections of wing `wing_idx` in a distribution that runs over the

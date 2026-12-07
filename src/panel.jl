@@ -513,6 +513,23 @@ function calculate_cl(panel::Panel{Tp}, alpha::Ta, delta::Td) where {Tp, Ta, Td}
 end
 
 """
+    stall_angle(panel) -> Float64
+
+The angle of attack [rad] at the first maximum of the panel's lift coefficient above
+zero, scanned in 0.1° steps up to 50°; `Inf` where its lift does not fall in that range.
+"""
+function stall_angle(panel::Panel)
+    step = deg2rad(0.1)
+    cl_prev = calculate_cl(panel, 0.0)
+    for alpha in step:step:deg2rad(50)
+        cl = calculate_cl(panel, alpha)
+        cl < cl_prev && return alpha - step
+        cl_prev = cl
+    end
+    return Inf
+end
+
+"""
     continued_cl(panel, alpha, stall)
 
 The panel's lift coefficient at `alpha` [rad] up to its stall angle `stall` [rad], and
@@ -524,7 +541,6 @@ function continued_cl(panel::Panel, alpha, stall)
     slope = (top - calculate_cl(panel, stall - deg2rad(5))) / deg2rad(5)
     return top + slope * (alpha - stall)
 end
-
 
 """
     calculate_cd(panel::Panel, alpha)

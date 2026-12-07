@@ -725,7 +725,6 @@ function solve_base!(solver::Solver{P, U, T}, body_aero::BodyAerodynamics, gamma
     @debug "Initial gamma_new: $gamma_initial"
     solver.lr.gamma_new .= gamma_initial
     if solver.attached_flow
-        map!(stall_angle, body_aero.stall_angle_list, panels)
         gamma_loop!(solver, body_aero, panels, relaxation_factor; log,
                     stall_angles=body_aero.stall_angle_list)
         solver.lr.converged && (gamma_initial .= solver.lr.gamma_new)
@@ -897,10 +896,8 @@ function apply_artificial_viscosity!(gamma, panels, alpha_dist, laplacian, visco
 end
 
 """
-    gamma_loop!(solver::Solver, AIC_x::Matrix{Float64},
-              AIC_y::Matrix{Float64}, AIC_z::Matrix{Float64},
-              panels::AbstractVector{<:Panel}, relaxation_factor::Float64; log=true,
-              stall_angles=nothing)
+    gamma_loop!(solver, body_aero, panels, relaxation_factor; log=true,
+                stall_angles=nothing)
 
 Main iteration loop for calculating circulation distribution, on each panel's polar, or
 on it continued past `stall_angles[i]` [rad] ([`continued_cl`](@ref)) where given.
@@ -1203,6 +1200,7 @@ function make_dual_shadow(solver::Solver{P, U, Float64},
         artificial_viscosity_factor = TD(solver.artificial_viscosity_factor),
         type_initial_gamma_distribution = solver.type_initial_gamma_distribution,
         use_gamma_prev = false,
+        attached_flow = solver.attached_flow,
         core_radius_fraction = TD(solver.core_radius_fraction),
         mu = TD(solver.mu),
         is_only_f_and_gamma_output = solver.is_only_f_and_gamma_output,
