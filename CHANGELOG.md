@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- `plot_section_polars(...; is_show=false, is_save=true)` writes the file without
+  showing the plot, so scripts and CI no longer open a window or an image viewer.
+
 ## VortexStepMethod v6.1.0 2026-10-04
 
 ### Added
