@@ -129,6 +129,9 @@ Main solver structure for the Vortex Step Method.See also: [`solve`](@ref)
 ## Additional settings
 - `type_initial_gamma_distribution`::InitialGammaDistribution = ZEROS: see: [`InitialGammaDistribution`](@ref)
 - `use_gamma_prev`::Bool = true: reuse provided previous gamma as initial guess when available
+- `attached_flow`::Bool = false: converge first on each panel's polar continued past its
+    stall angle with rising lift ([`continued_cl`](@ref)), then on the polar itself from
+    there, so the solve reaches the attached-flow circulation where one exists
 - `core_radius_fraction`::Float64 = 0.05: Bound vortex core cut-off, as a fraction of the
     filament length, following Damiani et al. (2019)
 - mu::Float64 = 1.81e-5: Dynamic viscosity [N·s/m²]
@@ -169,6 +172,7 @@ sol::VSMSolution = VSMSolution(): The result of calling [`solve!`](@ref)
     # Additional settings
     type_initial_gamma_distribution::InitialGammaDistribution = ZEROS
     use_gamma_prev::Bool = true
+    attached_flow::Bool = false
     core_radius_fraction::T = T(0.05)
     mu::T = T(1.81e-5)
     is_only_f_and_gamma_output::Bool = false
@@ -651,8 +655,9 @@ end
 Converge the circulation distribution and leave it in `solver.lr.gamma_new`, without
 turning it into forces. Fills the solver's panel arrays, builds the AIC matrices,
 starts from `gamma_distribution` (or an elliptical/zero guess when it is `nothing` or
-`solver.use_gamma_prev` is false) and iterates; a `LOOP` solver that fails to converge
-retries once with half the relaxation factor. The circulation half of [`solve!`](@ref),
+`solver.use_gamma_prev` is false) and iterates, first on the continued polars where
+`solver.attached_flow` is set; a `LOOP` solver that fails to converge retries once with
+half the relaxation factor. The circulation half of [`solve!`](@ref),
 paired with [`calc_forces!`](@ref). Returns `nothing`.
 """
 function solve_base!(solver::Solver{P, U, T}, body_aero::BodyAerodynamics, gamma_distribution=nothing;
@@ -719,6 +724,13 @@ function solve_base!(solver::Solver{P, U, T}, body_aero::BodyAerodynamics, gamma
 
     @debug "Initial gamma_new: $gamma_initial"
     solver.lr.gamma_new .= gamma_initial
+    if solver.attached_flow
+        map!(stall_angle, body_aero.stall_angle_list, panels)
+        gamma_loop!(solver, body_aero, panels, relaxation_factor; log,
+                    stall_angles=body_aero.stall_angle_list)
+        solver.lr.converged && (gamma_initial .= solver.lr.gamma_new)
+        solver.lr.gamma_new .= gamma_initial
+    end
     # Run main iteration loop
     gamma_loop!(solver, body_aero, panels, relaxation_factor; log)
     # Try again with reduced relaxation factor if not converged
@@ -755,6 +767,7 @@ end
     va_magw_dist,
     cl_dist,
     chord_dist,
+    stall_angles,
 )
     mul!(velocity_view_x, AIC_x, gamma_in)
     mul!(velocity_view_y, AIC_y, gamma_in)
@@ -798,7 +811,8 @@ end
     end
 
     for (i, (panel, alpha)) in enumerate(zip(panels, solver.lr.alpha_dist))
-        cl_dist[i] = calculate_cl(panel, alpha)
+        cl_dist[i] = isnothing(stall_angles) ? calculate_cl(panel, alpha) :
+                                               continued_cl(panel, alpha, stall_angles[i])
     end
     gamma_out .= 0.5 .* solver.lr.v_rel_dist.^2 ./ va_magw_dist .* cl_dist .* chord_dist
     return nothing
@@ -885,9 +899,11 @@ end
 """
     gamma_loop!(solver::Solver, AIC_x::Matrix{Float64},
               AIC_y::Matrix{Float64}, AIC_z::Matrix{Float64},
-              panels::AbstractVector{<:Panel}, relaxation_factor::Float64; log=true)
+              panels::AbstractVector{<:Panel}, relaxation_factor::Float64; log=true,
+              stall_angles=nothing)
 
-Main iteration loop for calculating circulation distribution.
+Main iteration loop for calculating circulation distribution, on each panel's polar, or
+on it continued past `stall_angles[i]` [rad] ([`continued_cl`](@ref)) where given.
 
 Both solvers converge on the fixed-point residual `F(gamma) - gamma`, measured
 relative to the largest circulation: the LOOP solver takes under-relaxed steps
@@ -906,7 +922,8 @@ function gamma_loop!(
     body_aero::BodyAerodynamics,
     panels::AbstractVector{<:Panel},
     relaxation_factor;
-    log::Bool = true
+    log::Bool = true,
+    stall_angles = nothing
 ) where {P, U, T}
     va_vec_dist = solver.sol.va_vec_dist
     chord_dist = solver.sol._chord_dist
@@ -953,7 +970,7 @@ function gamma_loop!(
             velocity_view_x, velocity_view_y, velocity_view_z,
             va_vec_dist, induced_velocity_all, relative_velocity_dist,
             y_airf_dist, relative_velocity_crossz, v_acrossz_dist,
-            z_airf_dist, va_magw_dist, cl_dist, chord_dist,
+            z_airf_dist, va_magw_dist, cl_dist, chord_dist, stall_angles,
         )
         @inbounds for i in 1:n_panels
             residual[i] -= gamma_iter[i]
@@ -973,7 +990,7 @@ function gamma_loop!(
                     velocity_view_x, velocity_view_y, velocity_view_z,
                     va_vec_dist, induced_velocity_all, relative_velocity_dist,
                     y_airf_dist, relative_velocity_crossz, v_acrossz_dist,
-                    z_airf_dist, va_magw_dist, cl_dist, chord_dist,
+                    z_airf_dist, va_magw_dist, cl_dist, chord_dist, stall_angles,
                 )
                 inv_step = 1.0 / step
                 for i in 1:n_panels
@@ -1000,7 +1017,7 @@ function gamma_loop!(
                     velocity_view_x, velocity_view_y, velocity_view_z,
                     va_vec_dist, induced_velocity_all, relative_velocity_dist,
                     y_airf_dist, relative_velocity_crossz, v_acrossz_dist,
-                    z_airf_dist, va_magw_dist, cl_dist, chord_dist,
+                    z_airf_dist, va_magw_dist, cl_dist, chord_dist, stall_angles,
                 )
                 @inbounds for i in 1:n_panels
                     residual_perturbed[i] -= gamma_perturbed[i]
@@ -1067,6 +1084,7 @@ function gamma_loop!(
                 va_magw_dist,
                 cl_dist,
                 chord_dist,
+                stall_angles,
             )
             # Gate the linear solve on any(mu > 0): fires exactly in post-stall.
             if use_viscosity

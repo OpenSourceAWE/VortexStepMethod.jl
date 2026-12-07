@@ -13,7 +13,7 @@ Main structure for calculating aerodynamic properties of bodies. Use the constru
                         of the velocity field; Length: Number of segments. [m²/s]
 - `alpha_uncorrected`=zeros(Float64, P): angles of attack per panel
 - `alpha_corrected`=zeros(Float64, P):   corrected angles of attack per panel
-- `stall_angle_list`=zeros(Float64, P):  stall angle per panel
+- `stall_angle_list`=zeros(Float64, P): [`stall_angle`](@ref) of each panel [rad]
 - `alpha_dist::MVector{P, Float64}` = zeros(Float64, P)
 - `v_rel_dist::MVector{P, Float64}` = zeros(Float64, P): norm of the relative velocity
     crossed with the panel spanwise axis, |v_rel × y_airf| [m/s]
@@ -184,72 +184,20 @@ end
 end
 
 """
-    calculate_stall_angle_list(panels::Vector{<:Panel};
-                             begin_aoa=9.0,
-                             end_aoa=22.0,
-                             step_aoa=1.0,
-                             stall_angle_if_none_detected=50.0,
-                             cl_initial=-10.0)
+    stall_angle(panel) -> Float64
 
-Calculate stall angles for each panel.
-
-Returns:
-    Vector{Float64}: Stall angles in radians
+The angle of attack [rad] at the first maximum of the panel's lift coefficient above
+zero, scanned in 0.1° steps up to 50°; `Inf` where its lift does not fall in that range.
 """
-function calculate_stall_angle_list(panels::Vector{<:Panel};
-                                  begin_aoa=9.0,
-                                  end_aoa=22.0,
-                                  step_aoa=1.0,
-                                  stall_angle_if_none_detected=50.0,
-                                  cl_initial=-10.0)
-    stall_angles = Vector{Float64}(undef, length(panels))
-    calculate_stall_angle_list!(stall_angles, panels;
-                                begin_aoa, end_aoa, step_aoa,
-                                stall_angle_if_none_detected, cl_initial)
-    return stall_angles
-end
-
-function calculate_stall_angle_list!(stall_angles::AbstractVector,
-                                     panels::Vector{<:Panel};
-                                     begin_aoa=9.0,
-                                     end_aoa=22.0,
-                                     step_aoa=1.0,
-                                     stall_angle_if_none_detected=50.0,
-                                     cl_initial=-10.0)
-
-    # Pre-compute range values to avoid allocation
-    n_steps = Int(floor((end_aoa - begin_aoa) / step_aoa)) + 1
-
-    for (idx, panel) in enumerate(panels)
-        # Default stall angle if none found
-        panel_stall = stall_angle_if_none_detected
-
-        # A table that stops short of the scan says nothing about a stall in it:
-        # past its end it is held flat, which is not a peak.
-        if panel.alpha_window > 0 &&
-           panel.alpha_ref + panel.alpha_window < deg2rad(begin_aoa)
-            stall_angles[idx] = panel_stall
-            continue
-        end
-
-        # Start with minimum cl
-        cl_old = cl_initial
-
-        # Find stall angle
-        for i in 0:(n_steps-1)
-            aoa = deg2rad(begin_aoa + i * step_aoa)
-            cl = calculate_cl(panel, aoa)
-            if cl < cl_old
-                panel_stall = aoa
-                break
-            end
-            cl_old = cl
-        end
-
-        stall_angles[idx] = panel_stall
+function stall_angle(panel::Panel)
+    step = deg2rad(0.1)
+    cl_prev = calculate_cl(panel, 0.0)
+    for alpha in step:step:deg2rad(50)
+        cl = calculate_cl(panel, alpha)
+        cl < cl_prev && return alpha - step
+        cl_prev = cl
     end
-
-    return nothing
+    return Inf
 end
 
 """
@@ -356,7 +304,7 @@ function reinit!(body_aero::BodyAerodynamics{P, W, T};
     body_aero.projected_area = sum(calculate_projected_area, body_aero.wings)
     isempty(body_aero.panels) && throw(ArgumentError("Cannot compute c_ref: body_aero has no panels."))
     body_aero.c_ref = maximum(panel.chord for panel in body_aero.panels)
-    calculate_stall_angle_list!(body_aero.stall_angle_list, body_aero.panels)
+    map!(stall_angle, body_aero.stall_angle_list, body_aero.panels)
     body_aero.alpha_dist .= 0.0
     body_aero.v_rel_dist .= 0.0
     body_aero.AIC .= 0.0

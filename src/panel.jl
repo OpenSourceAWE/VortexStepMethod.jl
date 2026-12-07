@@ -512,6 +512,19 @@ function calculate_cl(panel::Panel{Tp}, alpha::Ta, delta::Td) where {Tp, Ta, Td}
                                                R(interp(alpha, delta))
 end
 
+"""
+    continued_cl(panel, alpha, stall)
+
+The panel's lift coefficient at `alpha` [rad] up to its stall angle `stall` [rad], and
+past it rising on at the mean lift slope of the 5° below it: a polar without a stall.
+"""
+function continued_cl(panel::Panel, alpha, stall)
+    alpha <= stall && return calculate_cl(panel, alpha)
+    top = calculate_cl(panel, stall)
+    slope = (top - calculate_cl(panel, stall - deg2rad(5))) / deg2rad(5)
+    return top + slope * (alpha - stall)
+end
+
 
 """
     calculate_cd(panel::Panel, alpha)

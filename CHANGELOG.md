@@ -2,9 +2,17 @@
 
 ## Unreleased
 
+### Added
+
+- `Solver` takes `attached_flow=true`: each solve then converges first on every panel's polar continued past its stall angle with rising lift, then on the polar itself from there. Near stall it reaches the attached-flow circulation from any start, where the plain solve can stop at stalled solutions that depend on its start.
+
 ### Changed
 
 - `plot_polars` is now MakieControlPlots' function, and VortexStepMethod's plotting extension adds a method to it for vectors of solvers and `BodyAerodynamics`, so `using VortexStepMethod, MakieControlPlots` no longer leaves `plot_polars` undefined. Plain `plot_polars(...)` calls keep working. Calls written `VortexStepMethod.plot_polars(...)` have to become `MakieControlPlots.plot_polars(...)` or plain `plot_polars(...)`, and scripts that load MakieControlPlots with `import` have to switch to `using`. Requires MakieControlPlots 0.1.28.
+
+### Fixed
+
+- `BodyAerodynamics.stall_angle_list` holds each panel's angle of the first lift maximum above zero, in radians, `Inf` where lift does not fall; it held the first drop scanned from 9° to 22° in 1° steps and, where none was found, 50 in degrees.
 
 ## VortexStepMethod v6.1.0 2026-10-04
 

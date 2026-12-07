@@ -36,7 +36,8 @@ update_effective_angle_of_attack!
 induced_velocity_at
 attached_trailed_loads
 panel_force_moment
-calculate_stall_angle_list
+stall_angle
+continued_cl
 wing_span_flip
 spanwise_extent
 calculate_circulation_distribution_elliptical_wing
