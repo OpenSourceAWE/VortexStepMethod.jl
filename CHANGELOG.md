@@ -2,10 +2,14 @@
 
 ## Unreleased
 
+### Changed
+
+- BREAKING: the Li/Gaunaa spanwise artificial viscosity is on by default (`is_with_artificial_viscosity = true` in `SolverSettings`, which `Solver` now takes its default from). A LOOP solve in which any panel's lift slope turns negative gives different results; one where every slope stays positive gives the same results but takes 1.3–1.5 times as long. NONLIN solves are unchanged. Set `is_with_artificial_viscosity = false` for the previous behaviour, which is also the Python VSM's default.
+- BREAKING: `solve!` and `solve` start from a circulation they are handed even when `use_gamma_prev` is false; before, that setting silently replaced it with the initial distribution, so a warm-started sweep on such settings restarted every point cold. `use_gamma_prev` now only decides whether a solve handed no circulation starts from the previous solve's.
+
 ### Fixed
 
-- `plot_section_polars(...; is_show=false, is_save=true)` writes the file without
-  showing the plot, so scripts and CI no longer open a window or an image viewer.
+- `plot_section_polars(...; is_show=false, is_save=true)` writes the file without showing the plot, so scripts and CI no longer open a window or an image viewer.
 
 ## VortexStepMethod v6.2.0 2026-12-07
 
