@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### Added
+
+- `Solver` takes `attached_flow=true`: each solve then converges first on every panel's polar continued past its stall angle with rising lift, then on the polar itself from there. Near stall it reaches the attached-flow circulation from any start, where the plain solve can stop at stalled solutions that depend on its start.
+
+### Fixed
+
+- `BodyAerodynamics.stall_angle_list` holds each panel's angle of the first lift maximum above zero, in radians, `Inf` where lift does not fall; it held the first drop scanned from 9° to 22° in 1° steps and, where none was found, 50 in degrees.
+
 ## VortexStepMethod v6.1.0 2026-10-04
 
 ### Added
