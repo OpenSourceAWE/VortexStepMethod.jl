@@ -63,7 +63,8 @@ end
     end
 
     @testset "near stall the plain solve stalls from some starts" begin
-        @test any(result.stalled > 0 for result in solve_from_starts(13; attached_flow=false))
+        results = solve_from_starts(13; attached_flow=false)
+        @test any(result.stalled > 0 for result in results)
     end
 
     @testset "every start reaches the one attached solution where it exists" begin
