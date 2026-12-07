@@ -6,6 +6,12 @@
 
 - Every panel's lift polar is split into attached and fully separated lift and the static separation `f` between them (`attached_cl`, `separated_cl`, `static_separation`, `separation_lift`, `static_cl`). A panel holding a `separation` reads the blend, whose lift never falls with angle, so the solve has one answer whatever circulation it starts from; `NaN`, the default, reads the polar as before. `settle_separation!` solves on the stall branch reached from a given separation and returns each panel's, or one per group of panels that share a separation (`units`).
 
+## VortexStepMethod v6.2.0 2026-12-07
+
+### Changed
+
+- `plot_polars` is now MakieControlPlots' function, and VortexStepMethod's plotting extension adds a method to it for vectors of solvers and `BodyAerodynamics`, so `using VortexStepMethod, MakieControlPlots` no longer leaves `plot_polars` undefined. Plain `plot_polars(...)` calls keep working when they pass vectors of solvers and of `BodyAerodynamics`, as every example does; tuples no longer match. Calls written `VortexStepMethod.plot_polars(...)` have to become `MakieControlPlots.plot_polars(...)` or plain `plot_polars(...)`, and scripts that load MakieControlPlots with `import` have to switch to `using`. Requires MakieControlPlots 0.1.28.
+
 ## VortexStepMethod v6.1.0 2026-10-04
 
 ### Added
