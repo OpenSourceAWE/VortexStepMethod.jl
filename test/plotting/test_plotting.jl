@@ -14,6 +14,7 @@ module FakeMakieReturnsOtherModule
     current_backend() = Base
 end
 using CairoMakie
+import GLMakie
 using MakieControlPlots
 # MakieControlPlots activates GLMakie on load; force CairoMakie so headless
 # figure saving uses the software backend.
@@ -571,9 +572,16 @@ section_polar_curves(plt, curve) = Tuple(channel[curve] for channel in plt.Y)
     end
 
     @testset "is_save writes section_polars.png" begin
+        # Saving shows the plot first; shown under CairoMakie it waits on an image viewer.
+        GLMakie.activate!()
         save_dir = mktempdir()
-        plot_section_polars(inviscid; panels=1, alphas, is_show=false, is_save=true,
-                            save_path=save_dir)
+        try
+            plot_section_polars(inviscid; panels=1, alphas, is_show=false, is_save=true,
+                                save_path=save_dir)
+        finally
+            GLMakie.closeall()
+            CairoMakie.activate!()
+        end
         @test isfile(joinpath(save_dir, "section_polars.png"))
     end
 end
