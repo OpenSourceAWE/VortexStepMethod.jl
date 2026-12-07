@@ -139,7 +139,8 @@ Both default to their [`SolverSettings`](@ref) values.
 
 ## Additional settings
 - `type_initial_gamma_distribution`::InitialGammaDistribution = ZEROS: see: [`InitialGammaDistribution`](@ref)
-- `use_gamma_prev`::Bool = true: reuse provided previous gamma as initial guess when available
+- `use_gamma_prev`::Bool = true: start a solve handed no circulation from the previous
+    solve's circulation
 - `core_radius_fraction`::Float64 = 0.05: Bound vortex core cut-off, as a fraction of the
     filament length, following Damiani et al. (2019)
 - mu::Float64 = 1.81e-5: Dynamic viscosity [N·s/m²]
@@ -302,7 +303,7 @@ finite_full(x::ForwardDiff.Dual) =
     isfinite(ForwardDiff.value(x)) && all(isfinite, ForwardDiff.partials(x))
 
 """
-    solve!(solver::Solver, body_aero::BodyAerodynamics, gamma_distribution=solver.sol.gamma_distribution; 
+    solve!(solver::Solver, body_aero::BodyAerodynamics, gamma_distribution=nothing; 
           log=false, reference_point=solver.reference_point, moment_frac=0.1,
           throw_on_fail=false)
 
@@ -313,7 +314,9 @@ Main solving routine for the aerodynamic model. Reference point is in the kite a
 # Arguments:
 - solver::Solver: The solver to use, could be a VSM or LLT solver. See: [`Solver`](@ref)
 - body_aero::BodyAerodynamics: The aerodynamic body. See: [`BodyAerodynamics`](@ref)
-- gamma_distribution: Initial circulation vector or nothing; Length: Number of segments. [m²/s]
+- gamma_distribution: Initial circulation vector, or `nothing` to start from the previous
+  solve's circulation (`solver.use_gamma_prev`) or else the configured initial
+  distribution; Length: Number of segments. [m²/s]
 
 # Keyword Arguments:
 - log=false: If true, print the number of iterations and other info.
@@ -326,11 +329,13 @@ Main solving routine for the aerodynamic model. Reference point is in the kite a
 The solution of type [`VSMSolution`](@ref), whose `solver_status` is `FAILURE` when the
 circulation loop missed the solver's tolerances.
 """
-function solve!(solver::Solver{P, U, T}, body_aero::BodyAerodynamics, gamma_distribution=solver.sol.gamma_distribution;
+function solve!(solver::Solver{P, U, T}, body_aero::BodyAerodynamics, gamma_distribution=nothing;
         log=false, reference_point=solver.reference_point, moment_frac=0.1,
         throw_on_fail=false) where {P, U, T}
 
-    # calculate intermediate result
+    if isnothing(gamma_distribution) && solver.use_gamma_prev
+        gamma_distribution = solver.sol.gamma_distribution
+    end
     solve_base!(solver, body_aero, gamma_distribution; log)
     gamma_new = solver.lr.gamma_new
     if !isnothing(solver.sol.gamma_distribution)
@@ -662,10 +667,10 @@ end
 
 Converge the circulation distribution and leave it in `solver.lr.gamma_new`, without
 turning it into forces. Fills the solver's panel arrays, builds the AIC matrices,
-starts from `gamma_distribution` (or an elliptical/zero guess when it is `nothing` or
-`solver.use_gamma_prev` is false) and iterates; a `LOOP` solver that fails to converge
-retries once with half the relaxation factor. The circulation half of [`solve!`](@ref),
-paired with [`calc_forces!`](@ref). Returns `nothing`.
+starts from `gamma_distribution` (or an elliptical/zero guess when it is `nothing`) and
+iterates; a `LOOP` solver that fails to converge retries once with half the relaxation
+factor. The circulation half of [`solve!`](@ref), paired with [`calc_forces!`](@ref).
+Returns `nothing`.
 """
 function solve_base!(solver::Solver{P, U, T}, body_aero::BodyAerodynamics, gamma_distribution=nothing;
                log=false) where {P, U, T}
@@ -714,10 +719,7 @@ function solve_base!(solver::Solver{P, U, T}, body_aero::BodyAerodynamics, gamma
 
     # Initialize gamma distribution
     gamma_initial = solver.cache_base[1][solver.sol._chord_dist]
-    if isnothing(gamma_distribution) || !solver.use_gamma_prev
-        if !isnothing(gamma_distribution) && !solver.use_gamma_prev
-            @debug "Ignoring provided gamma_distribution because use_gamma_prev=false"
-        end
+    if isnothing(gamma_distribution)
         if solver.type_initial_gamma_distribution == ELLIPTIC
             calculate_circulation_distribution_elliptical_wing(gamma_initial, body_aero)
         else
