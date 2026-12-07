@@ -172,6 +172,7 @@ def main(python_repo, output):
             "max_iterations": defaults.max_iterations,
             "core_radius_fraction": defaults.core_radius_fraction,
             "is_aoa_corrected": defaults.is_aoa_corrected,
+            "is_with_artificial_viscosity": defaults.is_with_artificial_viscosity,
             "is_with_attached_trailed_vortex_force": defaults.is_with_attached_trailed_vortex_force,
         },
         "cases": cases,

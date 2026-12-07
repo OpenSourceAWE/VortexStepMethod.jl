@@ -41,6 +41,8 @@ function reference_setup(case)
     solver = Solver(n_panels, length(case["sections"]);
         aerodynamic_model_type=model, rtol=1e-10, max_iterations=400_000,
         reference_point=Float64.(case["reference_point"]),
+        is_with_artificial_viscosity=PYTHON_REFERENCE["defaults"][
+            "is_with_artificial_viscosity"],
         is_with_viscous_drag_correction=get(case["options"],
             "is_with_viscous_drag_correction", false))
     return body_aero, solver, model
@@ -60,6 +62,9 @@ reference_order(matrices) = [matrices[k][i][j] for i in eachindex(matrices[1]),
         @test solver.is_with_attached_trailed_force ==
             defaults["is_with_attached_trailed_vortex_force"]
         @test isnothing(solver.relaxation_factor)
+        _, compared, _ = reference_setup(first(PYTHON_REFERENCE["cases"]))
+        @test compared.is_with_artificial_viscosity ==
+            defaults["is_with_artificial_viscosity"]
     end
 
     @testset "$(case["name"])" for case in PYTHON_REFERENCE["cases"]
