@@ -163,39 +163,44 @@ separation_lift(separation, attached, separated) =
     separation * attached + (1 - separation) * separated
 
 """
-    settle_separation!(solver, body_aero, separation; relaxation=0.5, tol=1e-4,
-                       max_iterations=200, throw_on_fail=true) -> Vector
+    settle_separation!(solver, body_aero, separation; units=nothing, relaxation=0.5,
+                       tol=1e-4, max_iterations=200, throw_on_fail=true) -> Vector
 
 Solve `body_aero` on the stall branch its panels reach from `separation`, one value per
-panel: each pass solves the circulation with every panel holding its separation, then
-moves it by `relaxation` toward the [`static_separation`](@ref) at the angle the pass
-found, until every panel is within `tol` of it. Returns the panels' separation, which they
-keep, and `solver.sol` holds the solution at it. Throws a [`SolveFailure`](@ref) if a solve
-or the settling misses its tolerance, unless `throw_on_fail` is false.
+panel, or per group of panels in `units` (vectors of panel indices sharing one value):
+each pass solves the circulation with every panel holding its value, then moves each
+value by `relaxation` toward the mean [`static_separation`](@ref) of its panels at the
+angles the pass found, until every value is within `tol` of it. Returns the values, which
+the panels keep, and `solver.sol` holds the solution at them. Throws a
+[`SolveFailure`](@ref) if a solve or the settling misses its tolerance, unless
+`throw_on_fail` is false.
 """
 function settle_separation!(solver::Solver, body_aero::BodyAerodynamics, separation;
-                            relaxation=0.5, tol=1e-4, max_iterations=200,
+                            units=nothing, relaxation=0.5, tol=1e-4, max_iterations=200,
                             throw_on_fail=true)
     panels = body_aero.panels
-    length(separation) == length(panels) ||
-        throw(DimensionMismatch("One separation per panel: got $(length(separation)) " *
-            "for $(length(panels)) panels."))
-    for (panel, value) in zip(panels, separation)
-        panel.separation = value
-    end
+    groups = something(units, [[i] for i in eachindex(panels)])
+    length(separation) == length(groups) ||
+        throw(DimensionMismatch("One separation per unit: got $(length(separation)) " *
+            "for $(length(groups)) units."))
+    values = collect(float.(separation))
     for _ in 1:max_iterations
-        solve!(solver, body_aero; throw_on_fail)
-        alphas = solver.lr.alpha_dist
-        maximum(abs.(separation_offset.(panels, alphas))) < tol &&
-            return [panel.separation for panel in panels]
-        for (panel, alpha) in zip(panels, alphas)
-            panel.separation += relaxation * separation_offset(panel, alpha)
+        for (group, value) in zip(groups, values), i in group
+            panels[i].separation = value
         end
+        solve!(solver, body_aero; throw_on_fail)
+        offset = [separation_offset(panels, group, solver.lr.alpha_dist)
+                  for group in groups]
+        maximum(abs, offset) < tol && return values
+        values .+= relaxation .* offset
     end
     throw_on_fail && throw(SolveFailure("The separation did not settle in " *
         "$max_iterations passes."))
-    return [panel.separation for panel in panels]
+    return values
 end
 
-"How far the panel's held separation is from the static separation at `alpha` [rad]."
-separation_offset(panel::Panel, alpha) = static_separation(panel, alpha) - panel.separation
+"""How far the separation the panels of `group` hold is from their mean static separation
+at the angles `alphas` [rad]."""
+separation_offset(panels, group, alphas) =
+    sum(static_separation(panels[i], alphas[i]) for i in group) / length(group) -
+    panels[first(group)].separation

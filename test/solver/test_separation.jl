@@ -115,6 +115,20 @@ wing_cl(sol) = sum(sol.cl_dist .* sol.panel_area_dist) / sum(sol.panel_area_dist
         @test cl_attached > cl_separated + 0.1
         @test settle_separation!(solver, body_aero, ones(8)) ≈ attached atol=1e-3
     end
+
+    @testset "panels sharing a separation settle on their mean static value" begin
+        units = [collect(1:4), collect(5:8)]
+        shared = settle_separation!(solver, body_aero, ones(2); units)
+        @test length(shared) == 2
+        for (unit, value) in zip(units, shared)
+            @test all(body_aero.panels[i].separation == value for i in unit)
+            static = sum(static_separation(body_aero.panels[i], solver.lr.alpha_dist[i])
+                         for i in unit) / length(unit)
+            @test value ≈ static atol=1e-4
+        end
+        @test_throws DimensionMismatch settle_separation!(solver, body_aero, ones(3);
+                                                          units)
+    end
     for panel in body_aero.panels
         panel.separation = NaN
     end
