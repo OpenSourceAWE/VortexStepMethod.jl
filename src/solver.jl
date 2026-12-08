@@ -953,37 +953,69 @@ lift_slope(panel, alpha, delta=deg2rad(0.5)) =
     (calculate_cl(panel, alpha + delta) - calculate_cl(panel, alpha - delta)) / (2delta)
 
 """
+    VISCOSITY_RELAXATION
+
+Fraction of the way the artificial viscosity moves towards the value the panels' angles
+call for, per iteration of [`gamma_loop!`](@ref).
+"""
+const VISCOSITY_RELAXATION = 0.02
+
+"""
     apply_artificial_viscosity!(gamma, buffers::ViscosityBuffers, panels, alpha_dist,
                                 planform_area, factor)
 
-Apply one implicit Li/Gaunaa artificial-viscosity step to `gamma` in place and return
-`true` when it fired. The per-panel viscosity is
-`mu_i = max(0, -factor * planform_area * Cl'_i / width_i^2)`, with the local lift slope
-`Cl'_i` from [`local_lift_slope!`](@ref) evaluated at `alpha_dist`. When any panel has a
-negative local slope (`mu_i > 0`), `gamma` is replaced by the solution of
-`(I - diag(mu) L) gamma = gamma`, with `L` the spanwise Laplacian of `buffers`
-(see [`build_spanwise_laplacian!`](@ref)); otherwise `gamma` is left unchanged.
+Apply one implicit Li/Gaunaa artificial-viscosity step to `gamma` in place and return the
+viscosity residual `max |(mu*_i - mu_i) (L gamma)_i|` [m²/s]. The viscosity the panels'
+angles call for is `mu*_i = max(0, -factor * planform_area * Cl'_i / width_i^2)`, with the
+local lift slope `Cl'_i` from [`local_lift_slope!`](@ref) evaluated at `alpha_dist`; the
+`mu_dist` of `buffers` moves the fraction [`VISCOSITY_RELAXATION`](@ref) towards it. When
+any `mu_i > 0`, `gamma` is replaced by the solution of `(I - diag(mu) L) gamma = gamma`,
+with `L` the spanwise Laplacian of `buffers` (see [`build_spanwise_laplacian!`](@ref)).
 """
 function apply_artificial_viscosity!(gamma, buffers::ViscosityBuffers, panels, alpha_dist,
         planform_area, factor)
     (; laplacian, viscosity_matrix, lift_slope, mu_dist, gamma_target) = buffers
     n_panels = length(panels)
     local_lift_slope!(lift_slope, panels, alpha_dist)
+    mu_change = lift_slope
     any_stalled = false
     @inbounds for i in 1:n_panels
-        m = -factor * planform_area * lift_slope[i] / panels[i].width^2
-        mu_dist[i] = max(zero(eltype(mu_dist)), m)
+        mu_target = max(zero(eltype(mu_dist)),
+                        -factor * planform_area * lift_slope[i] / panels[i].width^2)
+        mu_change[i] = mu_target - mu_dist[i]
+        mu_dist[i] += VISCOSITY_RELAXATION * mu_change[i]
         mu_dist[i] > 0 && (any_stalled = true)
     end
-    any_stalled || return false
+    any_stalled || return zero(eltype(gamma))
     gamma_target .= gamma
     one_t, zero_t = one(eltype(viscosity_matrix)), zero(eltype(viscosity_matrix))
     @inbounds for col in 1:n_panels, row in 1:n_panels
         viscosity_matrix[row, col] =
             (row == col ? one_t : zero_t) - mu_dist[row] * laplacian[row, col]
     end
-    ldiv!(gamma, lu!(viscosity_matrix), gamma_target)
-    return true
+    solve_tridiagonal!(gamma, viscosity_matrix, gamma_target)
+    mul!(gamma_target, laplacian, gamma)
+    return maximum(i -> abs(mu_change[i] * gamma_target[i]), 1:n_panels)
+end
+
+"""
+    solve_tridiagonal!(x, A, b)
+
+Solve `A x = b` for a diagonally dominant tridiagonal `A`, stored dense, by elimination
+without pivoting. `A` and `b` are overwritten.
+"""
+function solve_tridiagonal!(x, A, b)
+    n = length(b)
+    @inbounds for i in 2:n
+        factor = A[i, i-1] / A[i-1, i-1]
+        A[i, i] -= factor * A[i-1, i]
+        b[i] -= factor * b[i-1]
+    end
+    x[n] = b[n] / A[n, n]
+    @inbounds for i in n-1:-1:1
+        x[i] = (b[i] - A[i, i+1] * x[i+1]) / A[i, i]
+    end
+    return x
 end
 
 """
@@ -1000,9 +1032,9 @@ Jacobian, backtracked until it reduces the residual.
 
 When `solver.is_with_artificial_viscosity` is set, the LOOP solver replaces the
 explicit target `F(gamma)` with the implicit Li/Gaunaa solution
-`(I - diag(mu) L) gamma = F(gamma)` before relaxation, stabilizing post-stall
-distributions. It fires where any panel's local lift slope is negative, see
-[`apply_artificial_viscosity!`](@ref).
+`(I - diag(mu) L) gamma = F(gamma)` before relaxation, with `mu` starting from zero and
+relaxed towards its post-stall value (see [`apply_artificial_viscosity!`](@ref)), and
+converges only once the viscosity residual is within the same tolerance.
 """
 function gamma_loop!(
     solver::Solver{P, U, T},
@@ -1154,19 +1186,19 @@ function gamma_loop!(
                 cl_dist,
                 chord_dist,
             )
-            if solver.is_with_artificial_viscosity
+            viscosity_residual = !solver.is_with_artificial_viscosity ? zero(T) :
                 apply_artificial_viscosity!(gamma_new, solver.viscosity, panels,
                     solver.lr.alpha_dist, planform_area, solver.artificial_viscosity_factor)
-            end
 
             @. gamma_new = (1 - relaxation_factor) * gamma + relaxation_factor * gamma_new
-            return nothing
+            return viscosity_residual
         end
+        solver.viscosity.mu_dist .= 0
         iters = 0
         for i in 1:solver.max_iterations
             iters += 1
 
-            f_loop!(solver.lr.gamma_new, gamma)
+            viscosity_residual = f_loop!(solver.lr.gamma_new, gamma)
 
             # Check convergence
             abs_gamma_new .= abs.(solver.lr.gamma_new)
@@ -1174,7 +1206,7 @@ function gamma_loop!(
             reference_error = max(reference_error, solver.tol_reference_error)
             # The relaxed step is `relaxation_factor` times the fixed-point residual.
             abs_gamma_new .= abs.(solver.lr.gamma_new .- gamma)
-            residual = maximum(abs_gamma_new) / relaxation_factor
+            residual = max(maximum(abs_gamma_new) / relaxation_factor, viscosity_residual)
             normalized_error = residual / reference_error
 
             @debug "Iteration: $i, normalized_error: $normalized_error"

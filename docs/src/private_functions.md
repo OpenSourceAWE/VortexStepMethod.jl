@@ -20,6 +20,8 @@ gamma_loop!
 build_spanwise_laplacian!
 local_lift_slope!
 apply_artificial_viscosity!
+VISCOSITY_RELAXATION
+solve_tridiagonal!
 frozen_wake!
 calc_forces!
 finite_full

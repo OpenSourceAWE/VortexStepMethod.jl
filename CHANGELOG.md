@@ -55,6 +55,14 @@
   `solve` move by up to 0.34 % in `cl`, 0.43 % in `cd` and 4.5 % in `cmx`.
 - `center_of_pressure` is `NaN` where the line of action crosses no panel, instead of
   `nothing` with a warning.
+- BREAKING: `is_with_artificial_viscosity` defaults to `true`, unlike Python's VSM, and
+  `Solver` takes both viscosity defaults from `SolverSettings`. The LOOP solver moves the
+  viscosity 2 % of the way to its post-stall value per iteration and converges once both the
+  circulation and the viscosity settle, so post-stall solves that cycled now converge: none
+  of 2214 solves of an aspect ratio 4 flat plate with a tabulated polar (3 to 20 panels, 10°
+  to 30°, cold and swept up and down) fail, against 313. Past stall a solve can reach a
+  different solution than before. `POLY` polars, whose lift jumps at ±20°, still fail there
+  (#453).
 
 ### Fixed
 

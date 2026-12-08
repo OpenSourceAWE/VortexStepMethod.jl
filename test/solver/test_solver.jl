@@ -285,22 +285,36 @@ end
 end
 
 """
-    flat_plate_wing(; n_panels=20, span=20.0, chord=1.0)
+    flat_plate_wing(; n_panels=20, span=20.0, chord=1.0, model=POLY,
+                    data=lei_poly_coeffs(0.1, 0.0))
 
 A rectangular wing with a Breukels flat-plate (zero-camber) LEI polar that genuinely
 stalls: the local lift slope is positive in attached flow and turns negative past
 stall, which is what the artificial-viscosity path keys on. The planar rectangular
 planform keeps the stall behaviour predictable across the span, unlike a drooped kite.
 """
-function flat_plate_wing(; n_panels=20, span=20.0, chord=1.0)
+function flat_plate_wing(; n_panels=20, span=20.0, chord=1.0, model=POLY,
+                         data=lei_poly_coeffs(0.1, 0.0))
     wing = Wing(n_panels; spanwise_distribution=LINEAR)
-    coeffs = lei_poly_coeffs(0.1, 0.0)
-    add_section!(wing, [0.0,  span/2, 0.0], [chord,  span/2, 0.0],
-                 LEI_AIRFOIL_BREUKELS, coeffs)
-    add_section!(wing, [0.0, -span/2, 0.0], [chord, -span/2, 0.0],
-                 LEI_AIRFOIL_BREUKELS, coeffs)
+    add_section!(wing, [0.0,  span/2, 0.0], [chord,  span/2, 0.0], model, data)
+    add_section!(wing, [0.0, -span/2, 0.0], [chord, -span/2, 0.0], model, data)
     refine!(wing)
     return wing
+end
+
+"""
+    breukels_table()
+
+The flat-plate Breukels polar of [`flat_plate_wing`](@ref) sampled every degree from -30°
+to 50°, as Python's VSM tabulates it, as `POLAR_VECTORS` data.
+"""
+function breukels_table()
+    cl_coeffs, cd_coeffs, cm_coeffs = lei_poly_coeffs(0.1, 0.0)
+    alpha = -30.0:1.0:50.0
+    cl = [abs(a) > 20 ? 2cosd(a) * sind(a)^2 : evalpoly(a, cl_coeffs) for a in alpha]
+    cd = [abs(a) > 20 ? 2sind(a)^3 : evalpoly(a, cd_coeffs) for a in alpha]
+    cm = [evalpoly(a, cm_coeffs) for a in alpha]
+    return (collect(deg2rad.(alpha)), cl, cd, cm)
 end
 poststall_wing = flat_plate_wing()
 
@@ -322,13 +336,14 @@ roughness(v) = sum(abs, @views v[1:end-2] .- 2 .* v[2:end-1] .+ v[3:end])
     # Attached flow: the local slope is positive everywhere, so mu stays zero,
     # the solve is skipped, and gamma is returned untouched.
     gamma_attached = spiky()
-    @test !viscosity!(gamma_attached, attached)
+    @test viscosity!(gamma_attached, attached) == 0
     @test gamma_attached == spiky()
 
-    # Post-stall: the solve fires and smooths the sawtooth.
+    # Post-stall: the solve fires, smooths the sawtooth, and mu, still short of its
+    # post-stall value, leaves a residual.
     gamma_stalled = spiky()
     rough_before = roughness(gamma_stalled)
-    @test viscosity!(gamma_stalled, post_stall)
+    @test viscosity!(gamma_stalled, post_stall) > 0
     @test roughness(gamma_stalled) < rough_before
 
     # The attached (hot) path must not allocate.
@@ -375,6 +390,29 @@ end
     default = solve!(Solver(n_panels, n_sections), body_aero, start)
     @test default.solver_status == FEASIBLE
     @test roughness(default.gamma_distribution) < 0.1 * rough_plain
+end
+
+@testset "post-stall solves converge with the viscosity on, cold and swept down" begin
+    wing = flat_plate_wing(; n_panels=12, span=4.0, model=POLAR_VECTORS,
+                           data=breukels_table())
+    body_aero = BodyAerodynamics([wing])
+    new_solver() = Solver(wing.n_panels, wing.n_unrefined_sections;
+                          is_with_artificial_viscosity=true)
+    set_alpha!(alpha) = set_va!(body_aero, [10cosd(alpha), 0.0, 10sind(alpha)])
+
+    for alpha in 22.5:0.5:25.5
+        set_alpha!(alpha)
+        @test solve!(new_solver(), body_aero).solver_status == FEASIBLE
+    end
+
+    solver = new_solver()
+    gamma = nothing
+    for alpha in 30.0:-0.5:10.0
+        set_alpha!(alpha)
+        sol = solve!(solver, body_aero, gamma)
+        @test sol.solver_status == FEASIBLE
+        gamma = copy(sol.gamma_distribution)
+    end
 end
 
 @testset "solve! reports a solve that missed the tolerances" begin
