@@ -43,9 +43,14 @@ Section() = Section(zeros(3), zeros(3), INVISCID)
 """
     aero_model(section::Section) -> AeroModel
 
-The [`AeroModel`](@ref) of `section`, set by the type of its aero data.
+The [`AeroModel`](@ref) of `section`, set by the type of its aero data; also read as
+`section.aero_model`.
 """
 aero_model(::Section{T, A}) where {T, A} = aero_model(A)
+
+Base.getproperty(section::Section, name::Symbol) =
+    name === :aero_model ? aero_model(section) : getfield(section, name)
+Base.propertynames(::Section) = (fieldnames(Section)..., :aero_model)
 
 """
     check_aero_data(aero_model, aero_data)

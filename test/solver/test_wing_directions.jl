@@ -12,7 +12,8 @@ function rectangular_wing(rotation, offset)
     chord, span = 1.5, 6.0
     alpha_range = deg2rad.([-10.0, 0.0, 10.0])
     polar = (alpha_range, [-0.6, 0.4, 1.4], fill(0.02, 3), fill(-0.08, 3))
-    wing = Wing(10; spanwise_direction=rotation * [0.0, 1.0, 0.0])
+    wing = Wing(10; spanwise_direction=rotation * [0.0, 1.0, 0.0],
+        aero_model=POLAR_VECTORS)
     for y in (span / 2, -span / 2)
         add_section!(wing, rotation * [0.0, y, 0.0] + offset,
             rotation * [chord, y, 0.0] + offset, POLAR_VECTORS, polar)

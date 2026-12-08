@@ -55,7 +55,7 @@ function create_body_aero(; aero_model=INVISCID, aero_data=nothing)
     alpha_deg = 30.0       # Angle of attack [degrees]
     alpha = deg2rad(alpha_deg)
 
-    wing = Wing(n_panels, spanwise_distribution=LINEAR)
+    wing = Wing(n_panels; spanwise_distribution=LINEAR, aero_model)
 
     add_section!(wing,
         [0.0, span/2, 0.0],
@@ -499,7 +499,7 @@ function create_body_aero_with_skin(; n_panels=4)
 
     # POLAR_VECTORS, so the panels carry the interpolations a live polar rewrites.
     polar = (alpha_range, [0.0, 0.5, 1.0], fill(0.02, 3), fill(-0.05, 3))
-    wing = Wing(n_panels, spanwise_distribution=LINEAR)
+    wing = Wing(n_panels; spanwise_distribution=LINEAR, aero_model=POLAR_VECTORS)
     add_section!(wing, [0.0, 2.0, 0.0], [1.0, 2.0, 0.0], POLAR_VECTORS, polar, section_aero)
     add_section!(wing, [0.0, -2.0, 0.0], [1.0, -2.0, 0.0], POLAR_VECTORS, polar,
                  section_aero)

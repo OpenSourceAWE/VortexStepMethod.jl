@@ -241,9 +241,8 @@ end
 
 The extrapolations of [`with_extrapolations`](@ref) that the panel's type was built for.
 """
-panel_extrapolations(::Panel{<:Any, Union{Nothing, E}}) where
-    {E <: Interpolations.FilledExtrapolation} = (NaN, NaN)
-panel_extrapolations(::Panel) = (Flat(), Line())
+panel_extrapolations(::Panel{<:Any, CL}) where {CL} =
+    CL <: Union{Nothing, Interpolations.FilledExtrapolation} ? (NaN, NaN) : (Flat(), Line())
 
 """
     init_poly_coeffs!(panel, left, right)

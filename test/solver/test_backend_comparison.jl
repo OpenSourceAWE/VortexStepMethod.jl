@@ -31,7 +31,7 @@ using Test
 
     function flat_wing((cl, cd, cm))
         span, chord = 20.0, 1.0
-        wing = Wing(4, spanwise_distribution=LINEAR)
+        wing = Wing(4; spanwise_distribution=LINEAR, aero_model=POLAR_MATRICES)
         data = (collect(alpha_range), collect(delta_range), cl, cd, cm)
         add_section!(wing, [0.0, span/2, 0.0], [chord, span/2, 0.0], POLAR_MATRICES, data)
         add_section!(wing, [0.0, -span/2, 0.0], [chord, -span/2, 0.0], POLAR_MATRICES, data)

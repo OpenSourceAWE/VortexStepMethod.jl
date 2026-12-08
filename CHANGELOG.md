@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- BREAKING: a `Wing` holds sections of one `AeroModel`, chosen when it is built: `Wing(n_panels; aero_model=POLAR_VECTORS)`. `add_section!` with a model other than the wing's throws an `ArgumentError`; `Wing(n_panels)` still builds an `INVISCID` wing. `Section` and `Wing` carry the type of their aero data as a type parameter, and `section.aero_model` is read from it. A wing built from arrays is now statically typed from `add_section!` through `refine!` to `BodyAerodynamics`, so it compiles under `juliac --trim`.
+
 ### Fixed
 
 - `load_neuralfoil_model` holds a lock while it reads or fills its model cache, so polars built from several tasks at once no longer race on the cache `Dict`; tasks that ask for the same model at the same time get the same object.

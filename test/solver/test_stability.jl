@@ -14,7 +14,7 @@ function trimmable_wing(cm; kwargs...)
     alpha_range = deg2rad.(-10.0:5.0:20.0)
     polar = (alpha_range, 2π .* alpha_range .+ 0.1, fill(0.02, length(alpha_range)),
              fill(cm, length(alpha_range)))
-    wing = Wing(10)
+    wing = Wing(10; aero_model=POLAR_VECTORS)
     add_section!(wing, [0.0, span / 2, 0.0], [chord, span / 2, 0.0], POLAR_VECTORS, polar)
     add_section!(wing, [0.0, -span / 2, 0.0], [chord, -span / 2, 0.0], POLAR_VECTORS,
                  polar)
