@@ -27,6 +27,14 @@ mutable struct KulfanParameters
     TE_thickness::Float64
 end
 
+"Linear `(alpha, delta)` interpolant of a [`SectionAero`](@ref) node, `Line()` extrapolated."
+const GridInterp2D = typeof(linear_interpolation(([0.0, 1.0], [0.0, 1.0]), zeros(2, 2);
+    extrapolation_bc=Line()))
+
+"Linear `delta` interpolant of a [`SectionAero`](@ref) contour node, `Line()` extrapolated."
+const GridInterp1D = typeof(linear_interpolation([0.0, 1.0], zeros(2);
+    extrapolation_bc=Line()))
+
 """
     SectionAero
 
@@ -42,17 +50,17 @@ Fields:
 - `cp`, `cf`: surface pressure and skin friction, `n_node × n_alpha × n_delta`.
 - `cp_interp`, `cf_interp`, `x_interp`, `y_interp`: per-node interpolants.
 """
-struct SectionAero{A,B,C,D}
+struct SectionAero
     alpha_range::Vector{Float64}
     delta_range::Vector{Float64}
     x::Matrix{Float64}
     y::Matrix{Float64}
     cp::Array{Float64,3}
     cf::Array{Float64,3}
-    cp_interp::Vector{A}
-    cf_interp::Vector{B}
-    x_interp::Vector{C}
-    y_interp::Vector{D}
+    cp_interp::Vector{GridInterp2D}
+    cf_interp::Vector{GridInterp2D}
+    x_interp::Vector{GridInterp1D}
+    y_interp::Vector{GridInterp1D}
 end
 
 """
@@ -63,18 +71,23 @@ single-element `delta_range` is padded to two identical slices so every interpol
 shares one 2D `(alpha, delta)` form.
 """
 function SectionAero(alpha_range, delta_range, x, y, cp, cf)
-    alpha_range = collect(float.(alpha_range))
-    delta_range = collect(float.(delta_range))
-    if length(delta_range) == 1
-        # linear_interpolation needs >= 2 delta nodes; duplicate the single slice.
-        # The second delta coordinate is arbitrary: both slices are equal, so the
-        # interpolant is constant in delta and its exact spacing never matters.
-        delta_range = [delta_range[1], delta_range[1] + 1]
-        x = hcat(x, x)
-        y = hcat(y, y)
-        cp = cat(cp, cp; dims=3)
-        cf = cat(cf, cf; dims=3)
-    end
+    alphas = collect(float.(alpha_range))
+    deltas = collect(float.(delta_range))
+    length(deltas) == 1 || return interpolated_section_aero(alphas, deltas, x, y, cp, cf)
+    # linear_interpolation needs >= 2 delta nodes; duplicate the single slice.
+    # The second delta coordinate is arbitrary: both slices are equal, so the
+    # interpolant is constant in delta and its exact spacing never matters.
+    return interpolated_section_aero(alphas, [deltas[1], deltas[1] + 1], hcat(x, x),
+        hcat(y, y), cat(cp, cp; dims=3), cat(cf, cf; dims=3))
+end
+
+"""
+    interpolated_section_aero(alpha_range, delta_range, x, y, cp, cf) -> SectionAero
+
+A [`SectionAero`](@ref) with the per-node interpolants of a grid of at least two deltas.
+"""
+function interpolated_section_aero(alpha_range::Vector{Float64},
+        delta_range::Vector{Float64}, x, y, cp, cf)
     n_node = size(cp, 1)
     cp_interp = [linear_interpolation((alpha_range, delta_range), cp[i, :, :];
                                       extrapolation_bc=Line()) for i in 1:n_node]
@@ -87,6 +100,20 @@ function SectionAero(alpha_range, delta_range, x, y, cp, cf)
     return SectionAero(alpha_range, delta_range, x, y, cp, cf,
                        cp_interp, cf_interp, x_interp, y_interp)
 end
+
+"""
+    blend_section_aero(left, right, weight) -> Union{Nothing, SectionAero}
+
+The [`SectionAero`](@ref) `weight × left + (1 - weight) × right` on the grid of `left`, or
+`nothing` where either is `nothing`.
+"""
+blend_section_aero(left, right, weight) = nothing
+
+blend_section_aero(left::SectionAero, right::SectionAero, weight) = SectionAero(
+    left.alpha_range, left.delta_range, weight .* left.x .+ (1 - weight) .* right.x,
+    weight .* left.y .+ (1 - weight) .* right.y,
+    weight .* left.cp .+ (1 - weight) .* right.cp,
+    weight .* left.cf .+ (1 - weight) .* right.cf)
 
 """
     section_surface(aero::SectionAero, alpha, delta) -> (x, y, cp, cf)

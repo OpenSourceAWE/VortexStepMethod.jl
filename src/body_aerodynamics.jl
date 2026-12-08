@@ -58,8 +58,11 @@ end
 """
     BodyAerodynamics(wings::Vector{T}; 
                      kite_body_origin=zeros(MVec3)) where T <: AbstractWing
+    BodyAerodynamics(Val(n_panels), wings; kwargs...)
 
-Construct a [`BodyAerodynamics`](@ref) object for aerodynamic calculations.
+Construct a [`BodyAerodynamics`](@ref) object for aerodynamic calculations. The `Val`
+form, with `n_panels` the panels of all `wings` together, infers the result's type where
+that count is a compile-time constant.
 
 This constructor handles initialization of panels, coordinate transformations, and
 aerodynamic properties, returning a fully initialized structure ready for simulation.
@@ -81,12 +84,17 @@ wing = Wing("wing.yaml"; n_panels=40); refine!(wing)
 body_aero = BodyAerodynamics([wing], va_vec=[15.0, 0.0, 0.0], omega=zeros(3))
 ```
 """
+function BodyAerodynamics(wings::Vector{<:AbstractWing}; kwargs...)
+    return BodyAerodynamics(Val(sum(wing -> Int(wing.n_panels), wings)), wings; kwargs...)
+end
+
 function BodyAerodynamics(
+    ::Val{P},
     wings::Vector{W};
     kite_body_origin=zeros(MVec3),
     va_vec=[15.0, 0.0, 0.0],
     omega=zeros(MVec3)
-) where {T, W <: AbstractWing{T}}
+) where {P, T, W <: AbstractWing{T}}
     # Validate all wings are refined
     for (i, wing) in enumerate(wings)
         if isempty(wing.refined_sections) ||
@@ -108,24 +116,29 @@ function BodyAerodynamics(
         end
     end
 
-    # All panels share one concrete type from the wings' (uniform) aero model, so the
-    # panel vector stays concretely typed — see panel_interp_types.
-    sec0 = first(first(wings).unrefined_sections)
-    CL, CD, CM, CP = panel_interp_types(sec0, first(wings).remove_nan)
-    panels = Panel{T, CL, CD, CM, CP}[]
-    for wing in wings
-        for section in wing.unrefined_sections
-            section.LE_point .-= kite_body_origin
-            section.TE_point .-= kite_body_origin
-        end
+    P == sum(wing -> Int(wing.n_panels), wings) || throw(ArgumentError(
+        "Val($P) is not the $(sum(wing -> Int(wing.n_panels), wings)) panels of the wings."))
 
-        # Create panels
-        for _ in 1:wing.n_panels
-            push!(panels, Panel{T, CL, CD, CM, CP}())
-        end
+    for wing in wings, section in wing.unrefined_sections
+        section.LE_point .-= kite_body_origin
+        section.TE_point .-= kite_body_origin
     end
+    section = first(first(wings).unrefined_sections)
+    return new_body_aerodynamics(Val(P), wings,
+        build_interps(section, section, first(wings).remove_nan); va_vec, omega)
+end
 
-    body_aero = BodyAerodynamics{length(panels), W, T, eltype(panels)}(; panels, wings)
+"""
+    new_body_aerodynamics(Val(P), wings, interps; va_vec, omega) -> BodyAerodynamics
+
+A [`BodyAerodynamics`](@ref) of `P` panels on `wings`, all of the [`panel_type`](@ref) that
+holds `interps`, at the inflow `va_vec` and body rates `omega`.
+"""
+function new_body_aerodynamics(::Val{P}, wings::Vector{W}, interps; va_vec, omega
+        ) where {P, T, W <: AbstractWing{T}}
+    PN = panel_type(T, interps)
+    panels = PN[PN() for _ in 1:P]
+    body_aero = BodyAerodynamics{P, W, T, PN}(; panels, wings)
     reinit!(body_aero; va_vec, omega)
     return body_aero
 end
@@ -172,7 +185,7 @@ end
     if isempty(wing.refined_sections)
         return false
     end
-    model = wing.refined_sections[1].aero_model
+    model = aero_model(wing.refined_sections[1])
     if !(model in (POLAR_VECTORS, POLAR_MATRICES))
         return false
     end

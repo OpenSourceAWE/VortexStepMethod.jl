@@ -61,7 +61,7 @@ function wing_from_arrays(le::AbstractMatrix{Float64}, te::AbstractMatrix{Float6
         alpha::AbstractVector{Float64}, cl::AbstractMatrix{Float64},
         cd::AbstractMatrix{Float64}, cm::AbstractMatrix{Float64})
     wing_settings = SETTINGS.wings[1]
-    wing = Wing(N_PANELS;
+    wing = Wing(Val(N_PANELS), Val(POLAR_VECTORS);
         spanwise_distribution=wing_settings.spanwise_panel_distribution,
         spanwise_direction=wing_settings.spanwise_direction,
         remove_nan=wing_settings.remove_nan,
@@ -73,7 +73,7 @@ function wing_from_arrays(le::AbstractMatrix{Float64}, te::AbstractMatrix{Float6
             (Vector(alpha), cl[:, i], cd[:, i], cm[:, i]))
     end
     refine!(wing)
-    body_aero = BodyAerodynamics([wing])
+    body_aero = BodyAerodynamics(Val(N_PANELS), [wing])
     set_va!(body_aero, SETTINGS)
     return body_aero
 end

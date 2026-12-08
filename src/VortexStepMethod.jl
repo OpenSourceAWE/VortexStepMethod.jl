@@ -316,32 +316,50 @@ Enumeration specifying the method used to solve for circulation distribution.
 
 abstract type AbstractWing{T} end
 
-"""
-    AeroData= Union{
-        Nothing,
-        Tuple{Vector{Float64}, Vector{Float64}, Vector{Float64}},
-        Tuple{Vector{Float64}, Vector{Float64}, Vector{Float64}, Vector{Float64}},
-        Tuple{Vector{Float64}, Vector{Float64}, Matrix{Float64}, Matrix{Float64}, Matrix{Float64}}
-    }
+"Polynomial coefficients `(cl_coeffs, cd_coeffs, cm_coeffs)` in `alpha` of a `POLY` section."
+const PolyData = NTuple{3, Vector{Float64}}
 
-Union of different definitions of the aerodynamic properties of a wing section. See also: [`AeroModel`](@ref)
-  - nothing for INVISCID
+"Polar `(alpha, cl, cd, cm)` of a `POLAR_VECTORS` section, `alpha` [rad]."
+const PolarVectorData = NTuple{4, Vector{Float64}}
+
+"""
+Polar `(alpha, delta, cl, cd, cm)` of a `POLAR_MATRICES` section: `alpha` and `delta`
+[rad], `cl`, `cd` and `cm` (alpha × delta).
+"""
+const PolarMatrixData = Tuple{Vector{Float64}, Vector{Float64}, Matrix{Float64},
+    Matrix{Float64}, Matrix{Float64}}
+
+"""
+    AeroData = Union{Nothing, PolyData, PolarVectorData, PolarMatrixData}
+
+The aerodynamic data of a wing section, one type per [`AeroModel`](@ref):
+  - `nothing` for `INVISCID`
   - (`cl_coeffs`, `cd_coeffs`, `cm_coeffs`) α-polynomial coefficients for `POLY`
   - (`alpha_range`, `cl_vector`, `cd_vector`, `cm_vector`) for `POLAR_VECTORS`
   - (`alpha_range`, `delta_range`, `cl_matrix`, `cd_matrix`, `cm_matrix`) for `POLAR_MATRICES`
 
-where `alpha` is the angle of attack [rad], `delta` is trailing edge angle [rad], `cl` the lift coefficient,
-`cd` the drag coefficient and `cm` the pitching moment coefficient. The camber of a kite refers to 
-the curvature of its airfoil shape. The camber is typically measured as the maximum distance 
-between the mean camber line (the line equidistant from the upper and lower surfaces) 
-and the chord line of the airfoil.
+where `alpha` is the angle of attack [rad], `delta` is trailing edge angle [rad], `cl` the
+lift coefficient, `cd` the drag coefficient and `cm` the pitching moment coefficient. A
+[`Section`](@ref) and a [`Wing`](@ref) carry one of these types as a type parameter.
 """
-const AeroData = Union{
-        Nothing,
-        Tuple{Vector{Float64}, Vector{Float64}, Vector{Float64}},
-        Tuple{Vector{Float64}, Vector{Float64}, Vector{Float64}, Vector{Float64}},
-        Tuple{Vector{Float64}, Vector{Float64}, Matrix{Float64}, Matrix{Float64}, Matrix{Float64}}
-    }
+const AeroData = Union{Nothing, PolyData, PolarVectorData, PolarMatrixData}
+
+"The [`AeroData`](@ref) type of each [`AeroModel`](@ref), in the order of its values."
+const AERO_DATA_TYPES = (PolyData, PolarVectorData, PolarMatrixData, Nothing)
+
+"""
+    aero_data_type(aero_model::AeroModel) -> Type
+
+The [`AeroData`](@ref) type of a section of `aero_model`.
+"""
+aero_data_type(aero_model::AeroModel) = AERO_DATA_TYPES[Int(aero_model) + 1]
+
+"""
+    aero_model(::Type{<:AeroData}) -> AeroModel
+
+The [`AeroModel`](@ref) whose sections carry aero data of this type.
+"""
+aero_model(::Type{A}) where {A} = AeroModel(findfirst(==(A), AERO_DATA_TYPES) - 1)
 
 const PACKAGE_ROOT = normpath(joinpath(@__DIR__, ".."))
 

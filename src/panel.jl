@@ -86,7 +86,7 @@ end
 
 Construct an empty (INVISCID) panel: the interpolation fields default to `nothing`, so
 their type parameters are `Nothing`. Panels backed by polars are built with concrete
-interpolation parameters via [`panel_interp_types`](@ref).
+interpolation parameters via [`panel_type`](@ref).
 """
 Panel{T}(; kwargs...) where {T} = Panel{T, Nothing, Nothing, Nothing, Nothing}(; kwargs...)
 
@@ -174,101 +174,90 @@ polar_knots(alphas::Vector{Float64}) =
 
 Build the averaged aerodynamic interpolations for the panel between two sections.
 Returns `(cl_interp, cd_interp, cm_interp, section_aero)`, each `nothing` for models
-that do not use it (INVISCID, POLY). `cl`/`cm` clamp (`Flat`) past the alpha range but
-extrapolate linearly (`Line`) over delta; `cd` extrapolates linearly in both. The
-concrete return types parameterise [`Panel`](@ref) — see [`panel_interp_types`](@ref).
+that do not use it (INVISCID, POLY). With `remove_nan`, `cl`/`cm` clamp (`Flat`) past the
+alpha range but extrapolate linearly (`Line`) over delta, and `cd` extrapolates linearly
+in both; without it, every lookup outside the table is NaN. The concrete return types
+parameterise [`Panel`](@ref) — see [`panel_type`](@ref).
 """
-function build_interps(section_1::Section, section_2::Section, remove_nan)
-    am = section_1.aero_model
-    cl_i = cd_i = cm_i = nothing
-    if am in (POLAR_VECTORS, POLAR_MATRICES)
-        extrap_flat = remove_nan ? Flat() : NaN
-        extrap_line = remove_nan ? Line() : NaN
-        aero_1 = section_1.aero_data
-        aero_2 = section_2.aero_data
-        if am == POLAR_VECTORS
-            (aero_1 isa Tuple{Vector{Float64}, Vector{Float64}, Vector{Float64}, Vector{Float64}} &&
-             aero_2 isa Tuple{Vector{Float64}, Vector{Float64}, Vector{Float64}, Vector{Float64}}) ||
-                throw(ArgumentError("POLAR_VECTORS requires aero_data = (alpha, cl, cd, cm) vectors."))
-            all(size.(aero_1) .== size.(aero_2)) ||
-                throw(ArgumentError("Polar data must have same shape"))
-            (length(aero_1[1]) == length(aero_2[1]) &&
-             all(isapprox.(diff(aero_1[1]), diff(aero_2[1])))) ||
-                throw(ArgumentError("Alpha steps must be identical."))
-            alphas = Vector{Float64}(aero_1[1])
-            cl = Vector{Float64}((aero_1[2] .+ aero_2[2]) ./ 2)
-            cd = Vector{Float64}((aero_1[3] .+ aero_2[3]) ./ 2)
-            cm = Vector{Float64}((aero_1[4] .+ aero_2[4]) ./ 2)
-            knots = polar_knots(alphas)
-            cl_i = linear_interpolation(knots, cl; extrapolation_bc=extrap_flat)
-            cd_i = linear_interpolation(knots, cd; extrapolation_bc=extrap_line)
-            cm_i = linear_interpolation(knots, cm; extrapolation_bc=extrap_flat)
-        else
-            (aero_1 isa Tuple{Vector{Float64}, Vector{Float64}, Matrix{Float64}, Matrix{Float64}, Matrix{Float64}} &&
-             aero_2 isa Tuple{Vector{Float64}, Vector{Float64}, Matrix{Float64}, Matrix{Float64}, Matrix{Float64}}) ||
-                throw(ArgumentError("POLAR_MATRICES requires aero_data = (alpha, delta, cl, cd, cm)."))
-            all(size.(aero_1) .== size.(aero_2)) ||
-                throw(ArgumentError("Polar data must have same shape"))
-            (length(aero_1[1]) == length(aero_2[1]) &&
-             all(isapprox.(diff(aero_1[1]), diff(aero_2[1])))) ||
-                throw(ArgumentError("Alpha steps must be identical."))
-            (length(aero_1[2]) == length(aero_2[2]) &&
-             all(isapprox.(diff(aero_1[2]), diff(aero_2[2])))) ||
-                throw(ArgumentError("Delta steps must be identical."))
-            alphas = Vector{Float64}(aero_1[1])
-            deltas = Vector{Float64}(aero_1[2])
-            cl = Matrix{Float64}((aero_1[3] .+ aero_2[3]) ./ 2)
-            cd = Matrix{Float64}((aero_1[4] .+ aero_2[4]) ./ 2)
-            cm = Matrix{Float64}((aero_1[5] .+ aero_2[5]) ./ 2)
-            cl_bc = remove_nan ? (extrap_flat, extrap_line) : extrap_flat
-            cm_bc = remove_nan ? (extrap_flat, extrap_line) : extrap_flat
-            cl_i = linear_interpolation((alphas, deltas), cl; extrapolation_bc=cl_bc)
-            cd_i = linear_interpolation((alphas, deltas), cd; extrapolation_bc=extrap_line)
-            cm_i = linear_interpolation((alphas, deltas), cm; extrapolation_bc=cm_bc)
-        end
-    end
-    aero = nothing
-    if section_1.section_aero !== nothing
-        a1, a2 = section_1.section_aero, section_2.section_aero
-        aero = SectionAero(a1.alpha_range, a1.delta_range,
-            (a1.x .+ a2.x) ./ 2, (a1.y .+ a2.y) ./ 2,
-            (a1.cp .+ a2.cp) ./ 2, (a1.cf .+ a2.cf) ./ 2)
-    end
-    return cl_i, cd_i, cm_i, aero
+function build_interps(section_1::Section, section_2::Section, remove_nan::Bool)
+    cl_i, cd_i, cm_i = remove_nan ?
+        polar_interps(section_1.aero_data, section_2.aero_data, Flat(), Line()) :
+        polar_interps(section_1.aero_data, section_2.aero_data, NaN, NaN)
+    return cl_i, cd_i, cm_i, blend_section_aero(section_1.section_aero,
+        section_2.section_aero, 0.5)
 end
 
 """
-    panel_interp_types(section, remove_nan) -> (CL, CD, CM, CP)
+    polar_interps(left, right, flat, line) -> (cl, cd, cm)
 
-Field types for a [`Panel`](@ref) whose aero model matches `section`. Since a wing has
-one aero model, every panel shares these, so `Vector{Panel{...}}` is concretely typed.
+Interpolations of the mean of the polars `left` and `right`, extrapolated past the angles
+by `flat` for `cl`/`cm` and by `line` for `cd` and over delta; `nothing` for aero data that
+is not a polar.
 """
-function panel_interp_types(section::Section, remove_nan)
-    cl, cd, cm, cp = build_interps(section, section, remove_nan)
-    return (Union{Nothing, typeof(cl)}, Union{Nothing, typeof(cd)},
-            Union{Nothing, typeof(cm)}, Union{Nothing, typeof(cp)})
+polar_interps(left, right, flat, line) = (nothing, nothing, nothing)
+
+function polar_interps(left::PolarVectorData, right::PolarVectorData, flat, line)
+    all(size.(left) .== size.(right)) ||
+        throw(ArgumentError("Polar data must have same shape"))
+    check_same_steps(left[1], right[1], "Alpha")
+    knots = polar_knots(copy(left[1]))
+    return (linear_interpolation(knots, (left[2] .+ right[2]) ./ 2; extrapolation_bc=flat),
+        linear_interpolation(knots, (left[3] .+ right[3]) ./ 2; extrapolation_bc=line),
+        linear_interpolation(knots, (left[4] .+ right[4]) ./ 2; extrapolation_bc=flat))
 end
 
-function init_aero!(panel::Panel, section_1::Section, section_2::Section;
-                    remove_nan = true)
-    panel.aero_model = section_1.aero_model
+function polar_interps(left::PolarMatrixData, right::PolarMatrixData, flat, line)
+    all(size.(left) .== size.(right)) ||
+        throw(ArgumentError("Polar data must have same shape"))
+    check_same_steps(left[1], right[1], "Alpha")
+    check_same_steps(left[2], right[2], "Delta")
+    knots = (copy(left[1]), copy(left[2]))
+    flat_alpha = flat isa Flat ? (flat, line) : flat
+    return (linear_interpolation(knots, (left[3] .+ right[3]) ./ 2;
+            extrapolation_bc=flat_alpha),
+        linear_interpolation(knots, (left[4] .+ right[4]) ./ 2; extrapolation_bc=line),
+        linear_interpolation(knots, (left[5] .+ right[5]) ./ 2;
+            extrapolation_bc=flat_alpha))
+end
+
+"""
+    panel_type(section, remove_nan) -> Type{<:Panel}
+    panel_type(T, interps) -> Type{<:Panel}
+
+The concrete [`Panel`](@ref) type of the panels between sections like `section`, or holding
+the `interps` [`build_interps`](@ref) returns. Since a wing has one aero model, every
+panel shares it, so `Vector{Panel{...}}` is concretely typed.
+"""
+panel_type(section::Section{T}, remove_nan) where {T} =
+    panel_type(T, build_interps(section, section, remove_nan))
+
+panel_type(::Type{T}, (cl, cd, cm, section_aero)) where {T} = Panel{T,
+    Union{Nothing, typeof(cl)}, Union{Nothing, typeof(cd)}, Union{Nothing, typeof(cm)},
+    Union{Nothing, typeof(section_aero)}}
+
+function init_aero!(panel::Panel, section_1::Section{<:Any, A}, section_2::Section{<:Any, A};
+                    remove_nan = true) where {A}
+    panel.aero_model = aero_model(A)
     panel.alpha_ref, panel.alpha_window = 0.0, 0.0
     panel.live_shape = nothing
-    section_1.aero_model == section_2.aero_model ||
-        throw(ArgumentError("Both sections must have the same aero model, not " *
-            "$(section_1.aero_model) and $(section_2.aero_model)"))
-    if panel.aero_model == POLY
-        c1, c2 = section_1.aero_data, section_2.aero_data
-        (c1 isa NTuple{3, Vector{Float64}} && c2 isa NTuple{3, Vector{Float64}}) ||
-            throw(ArgumentError("POLY requires aero_data = (cl_coeffs, cd_coeffs, cm_coeffs)."))
-        panel.cl_coeffs = (c1[1] .+ c2[1]) ./ 2
-        panel.cd_coeffs = (c1[2] .+ c2[2]) ./ 2
-        panel.cm_coeffs = (c1[3] .+ c2[3]) ./ 2
-    elseif !(panel.aero_model in (POLAR_VECTORS, POLAR_MATRICES, INVISCID))
-        throw(ArgumentError("Unsupported aero model: $(panel.aero_model)"))
-    end
+    init_poly_coeffs!(panel, section_1.aero_data, section_2.aero_data)
     panel.cl_interp, panel.cd_interp, panel.cm_interp, panel.section_aero =
         build_interps(section_1, section_2, remove_nan)
+    return nothing
+end
+
+"""
+    init_poly_coeffs!(panel, left, right)
+
+Set the polynomial coefficients of `panel` to the mean of `POLY` sections' `left` and
+`right`; other aero data has none.
+"""
+init_poly_coeffs!(panel, left, right) = nothing
+
+function init_poly_coeffs!(panel, left::PolyData, right::PolyData)
+    panel.cl_coeffs = (left[1] .+ right[1]) ./ 2
+    panel.cd_coeffs = (left[2] .+ right[2]) ./ 2
+    panel.cm_coeffs = (left[3] .+ right[3]) ./ 2
     return nothing
 end
 
