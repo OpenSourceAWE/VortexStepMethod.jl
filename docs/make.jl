@@ -27,6 +27,7 @@ makedocs(;
         "Private Types" => "private_types.md",
         "Reference Frames" => "reference_frames.md",
         "Tips and tricks" => "tips_and_tricks.md",
+        "Validation" => "validation.md",
         "Glossary" => "glossary.md"
     ],
 )

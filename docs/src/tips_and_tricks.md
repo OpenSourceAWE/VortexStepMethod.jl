@@ -36,7 +36,7 @@ This approach is useful for:
 ## Stall branch
 Past stall the circulation can have more than one solution at one inflow: an attached branch, and a stalled one in which some panels are held past their stall angle by the downwash they change on their neighbours. Which one `solve!` returns then depends on the circulation it starts from.
 
-Every polar is split, when its panel is built and whenever its table is rewritten, into attached lift (linear through the zero-lift angle), fully separated lift (Hansen, Gaunaa & Madsen's Kirchhoff value, made never to fall with angle) and the separation `f` at which their blend `f·cl_att + (1 - f)·cl_sep` gives the polar back: [`attached_cl`](@ref), [`separated_cl`](@ref), [`static_separation`](@ref), [`separation_lift`](@ref). A solve handed a `separation` per panel holds each panel's lift at that blend, which never falls with angle, so it gives one answer from any starting circulation. Nothing is kept between solves: a solve handed none reads the polars again.
+Every polar is split, when its panel is built and whenever its table is rewritten, into attached lift, fully separated lift and the separation `f` at which their blend `f·cl_att + (1 - f)·cl_sep` gives the polar back: [`attached_cl`](@ref), [`separated_cl`](@ref), [`static_separation`](@ref), [`separation_lift`](@ref). This is the split of Hansen, Gaunaa & Madsen (2004), Eqs. 14–19: attached lift is linear through the zero-lift angle at the steepest slope `max cl/(α - α0)` (their Eq. 16), separated lift follows from Kirchhoff's flat-plate relation `cl = cl_att·((1 + √f)/2)²` (their Eq. 14, citing Thwaites 1960) as `cl_att·(1 + 3√f)/(4(1 + √f))`, and `f = (cl - cl_sep)/(cl_att - cl_sep)` (their Eq. 17). Two steps are this package's own: the steepest slope is taken over every angle the polar is sampled at, where they take it over the attached-flow range, and the separated lift is lowered where needed so it never falls as the angle moves away from zero lift. A solve handed a `separation` per panel holds each panel's lift at that blend, which never falls with angle, so it gives one answer from any starting circulation. Nothing is kept between solves: a solve handed none reads the polars again.
 
 The solver's `stall_branch` ([`StallBranch`](@ref), also a key of `solver_settings`) picks the branch a solve handed no separation returns. `SEED`, the default, reads the static polars from the starting circulation as before. `ATTACHED` and `STALLED` settle every panel's separation ([`settle_separation!`](@ref)) from attached or fully separated flow, so the answer no longer depends on the starting circulation, and `sol.separation_dist` says which panels are stalled.
 
@@ -47,7 +47,14 @@ stalled_panels = findall(<(0.5), sol.separation_dist)
 sol = solve!(solver, body_aero; separation=fill(0.4, length(body_aero.panels)))
 ```
 
-A time simulation gets the choice from physics instead, by integrating `df/dt = (f_st(α) - f)/τ` for each panel and handing `separation` to each solve.
+A time simulation gets the choice from physics instead, by integrating Øye's separation lag `df/dt = (f_st(α) - f)/τ` (Øye 1991, as in OpenFAST's and QBlade's Øye models) for each panel and handing `separation` to each solve.
+
+References:
+- Hansen, M. H., Gaunaa, M. & Madsen, H. Aa. (2004). *A Beddoes-Leishman type dynamic stall model in state-space and indicial formulations*. Risø-R-1354(EN). <https://backend.orbit.dtu.dk/ws/portalfiles/portal/7711084/ris_r_1354.pdf>
+- Øye, S. (1991). Dynamic stall simulated as time lag of separation. *Proc. 4th IEA Symposium on the Aerodynamics of Wind Turbines*, ETSU-N-118 (not available online).
+- OpenFAST, *AeroDyn unsteady aerodynamics theory*. <https://openfast.readthedocs.io/en/main/source/user/aerodyn/theory_ua.html>
+- QBlade, *Øye dynamic stall model*. <https://docs.qblade.org/src/theory/aerodynamics/dynamic_stall/OYE_stall.html>
+- Thwaites, B. (ed.) (1960). *Incompressible Aerodynamics*. Clarendon Press (cited through Hansen, Gaunaa & Madsen).
 
 ## RAM-air kite model
 If running the example `ram_air_kite.jl` fails, try to run the `cleanup.jl` script and then try again. Background: this example caches the calculated polars. Reading cached polars can fail after an update.
