@@ -1500,11 +1500,11 @@ function VortexStepMethod.plot_section_polars(body_aero::BodyAerodynamics;
     plt = MakieControlPlots.plotx(rad2deg.(alphas), cl, cd, cm;
         xlabel="α [deg]", ylabels=["cl", "cd", "cm"],
         title=show_title ? "Section polars" : "",
-        labels=[labels], disp=(is_show || is_save))
+        labels=[labels], disp=is_show)
 
     if is_save && !isnothing(save_path)
         isdir(save_path) || mkpath(save_path)
-        MakieControlPlots.savefig(joinpath(save_path, "section_polars$(data_type)"))
+        MakieControlPlots.savefig(plt, joinpath(save_path, "section_polars$(data_type)"))
     end
     return plt
 end
