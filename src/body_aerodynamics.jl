@@ -55,6 +55,9 @@ Main structure for calculating aerodynamic properties of bodies. Use the constru
     cache::Vector{PreallocationTools.LazyBufferCache{typeof(identity), typeof(identity)}} = [LazyBufferCache() for _ in 1:12]
 end
 
+"Number of panels of all `wings` together."
+n_panels(wings) = sum(Int(wing.n_panels) for wing in wings; init=0)
+
 """
     BodyAerodynamics(wings::Vector{T}; 
                      kite_body_origin=zeros(MVec3)) where T <: AbstractWing
@@ -85,7 +88,7 @@ body_aero = BodyAerodynamics([wing], va_vec=[15.0, 0.0, 0.0], omega=zeros(3))
 ```
 """
 function BodyAerodynamics(wings::Vector{<:AbstractWing}; kwargs...)
-    return BodyAerodynamics(Val(sum(wing -> Int(wing.n_panels), wings)), wings; kwargs...)
+    return BodyAerodynamics(Val(n_panels(wings)), wings; kwargs...)
 end
 
 function BodyAerodynamics(
@@ -116,25 +119,27 @@ function BodyAerodynamics(
         end
     end
 
-    P == sum(wing -> Int(wing.n_panels), wings) || throw(ArgumentError(
-        "Val($P) is not the $(sum(wing -> Int(wing.n_panels), wings)) panels of the wings."))
+    P == n_panels(wings) || throw(ArgumentError(
+        "Val($P) is not the $(n_panels(wings)) panels of the wings."))
 
     for wing in wings, section in wing.unrefined_sections
         section.LE_point .-= kite_body_origin
         section.TE_point .-= kite_body_origin
     end
     section = first(first(wings).unrefined_sections)
-    return new_body_aerodynamics(Val(P), wings,
-        build_interps(section, section, first(wings).remove_nan); va_vec, omega)
+    return with_extrapolations(first(wings).remove_nan) do flat, line
+        new_body_aerodynamics(Val(P), wings,
+            polar_interps(section.aero_data, section.aero_data, flat, line), va_vec, omega)
+    end
 end
 
 """
-    new_body_aerodynamics(Val(P), wings, interps; va_vec, omega) -> BodyAerodynamics
+    new_body_aerodynamics(Val(P), wings, interps, va_vec, omega) -> BodyAerodynamics
 
 A [`BodyAerodynamics`](@ref) of `P` panels on `wings`, all of the [`panel_type`](@ref) that
-holds `interps`, at the inflow `va_vec` and body rates `omega`.
+holds the polar `interps`, at the inflow `va_vec` and body rates `omega`.
 """
-function new_body_aerodynamics(::Val{P}, wings::Vector{W}, interps; va_vec, omega
+function new_body_aerodynamics(::Val{P}, wings::Vector{W}, interps, va_vec, omega
         ) where {P, T, W <: AbstractWing{T}}
     PN = panel_type(T, interps)
     panels = PN[PN() for _ in 1:P]
@@ -359,7 +364,6 @@ function reinit!(body_aero::BodyAerodynamics{P, W, T};
                 panel_props.z_airf[i, :],
                 delta,
                 vec;
-                remove_nan=wing.remove_nan,
                 init_aero=wing_init_aero,
                 flip=wing_flip
             )
@@ -369,9 +373,9 @@ function reinit!(body_aero::BodyAerodynamics{P, W, T};
     end
 
     # Initialize rest of the struct
-    body_aero.projected_area = sum(calculate_projected_area, body_aero.wings)
+    body_aero.projected_area = sum(calculate_projected_area, body_aero.wings; init=zero(T))
     isempty(body_aero.panels) && throw(ArgumentError("Cannot compute c_ref: body_aero has no panels."))
-    body_aero.c_ref = maximum(panel.chord for panel in body_aero.panels)
+    body_aero.c_ref = maximum(panel.chord for panel in body_aero.panels; init=zero(T))
     calculate_stall_angle_list!(body_aero.stall_angle_list, body_aero.panels)
     body_aero.alpha_dist .= 0.0
     body_aero.v_rel_dist .= 0.0

@@ -7,7 +7,7 @@ CurrentModule = VortexStepMethod
 ### Wing Geometry, Panel and Aerodynamics
 ```@docs
 Panel
-ScanKnots
+PolarKnots
 KulfanParameters
 PanelProperties
 Filament

@@ -78,7 +78,7 @@ function SectionAero(alpha_range, delta_range, x, y, cp, cf)
     # The second delta coordinate is arbitrary: both slices are equal, so the
     # interpolant is constant in delta and its exact spacing never matters.
     return interpolated_section_aero(alphas, [deltas[1], deltas[1] + 1], hcat(x, x),
-        hcat(y, y), cat(cp, cp; dims=3), cat(cf, cf; dims=3))
+        hcat(y, y), cat(cp, cp; dims=Val(3)), cat(cf, cf; dims=Val(3)))
 end
 
 """

@@ -54,8 +54,7 @@ Throw an `ArgumentError` unless `aero_data` is the [`AeroData`](@ref) of `aero_m
 """
 function check_aero_data(aero_model::AeroModel, aero_data)
     aero_data isa aero_data_type(aero_model) && return nothing
-    throw(ArgumentError("$aero_model requires aero_data of type " *
-        "$(aero_data_type(aero_model)), not $(typeof(aero_data)). See AeroData."))
+    throw(ArgumentError("aero_data is not the form $aero_model takes; see AeroData."))
 end
 
 """

@@ -84,11 +84,12 @@ cross3!
 ### Panels, filaments and geometry updates
 ```@docs
 update_panel_properties!
-build_interps
 panel_type
 polar_interps
 blend_section_aero
 init_poly_coeffs!
+with_extrapolations
+panel_extrapolations
 reinit!(wing::AbstractWing)
 reinit!(panel::Panel, section_1::Section, section_2::Section, aero_center, control_point, bound_point_1, bound_point_2, x_airf, y_airf, z_airf, delta, vec)
 rotated_te
@@ -131,7 +132,6 @@ polar_column!
 polar_model
 reads_from
 same_knots
-polar_knots
 window_alpha
 assemble_polar_matrix
 load_polar_data

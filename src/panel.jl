@@ -134,26 +134,29 @@ function init_pos!(
 end
 
 """
-    ScanKnots(data)
+    PolarKnots(data)
 
-Polar angles that a lookup scans rather than bisects. `Interpolations` finds a gridded
-knot with `searchsortedfirst`, which dispatches on the knot vector, so a short table can
-choose the search that suits it: below `SCAN_KNOT_MAX` a linear scan over contiguous
-memory beats a binary search's mispredicted branches, and above it loses badly. Wraps
-its vector rather than copying it, so the angles stay writable in place.
+Polar angles whose knot lookup suits the table's length. `Interpolations` finds a gridded
+knot with `searchsortedfirst`, which dispatches on the knot vector: up to
+`SCAN_KNOT_MAX` angles a linear scan over contiguous memory beats a binary search's
+mispredicted branches, and above it loses badly. One container type for both, so a
+panel's type does not depend on its table's length. Wraps its vector rather than copying
+it, so the angles stay writable in place.
 """
-struct ScanKnots <: AbstractVector{Float64}
+struct PolarKnots <: AbstractVector{Float64}
     data::Vector{Float64}
 end
 
 "Longest table a linear knot scan still beats a binary search on."
 const SCAN_KNOT_MAX = 24
 
-Base.size(knots::ScanKnots) = size(knots.data)
-Base.@propagate_inbounds Base.getindex(knots::ScanKnots, i::Int) = knots.data[i]
-Base.IndexStyle(::Type{ScanKnots}) = IndexLinear()
+Base.size(knots::PolarKnots) = size(knots.data)
+Base.@propagate_inbounds Base.getindex(knots::PolarKnots, i::Int) = knots.data[i]
+Base.IndexStyle(::Type{PolarKnots}) = IndexLinear()
 
-@inline function Base.searchsortedfirst(knots::ScanKnots, x, ::Base.Order.ForwardOrdering)
+@inline function Base.searchsortedfirst(knots::PolarKnots, x,
+        order::Base.Order.ForwardOrdering)
+    length(knots.data) > SCAN_KNOT_MAX && return searchsortedfirst(knots.data, x, order)
     @inbounds for i in eachindex(knots.data)
         knots.data[i] >= x && return i
     end
@@ -161,38 +164,21 @@ Base.IndexStyle(::Type{ScanKnots}) = IndexLinear()
 end
 
 """
-    polar_knots(alphas) -> AbstractVector
+    with_extrapolations(f, remove_nan)
 
-The angles of a 1D polar in the container whose knot search fits its length, see
-[`ScanKnots`](@ref).
+`f(flat, line)` with how a panel's polar extrapolates past its table: with `remove_nan`,
+`Flat()` for `cl`/`cm` over alpha and `Line()` otherwise; without it, NaN everywhere
+outside the table. Each branch calls `f` with concrete types.
 """
-polar_knots(alphas::Vector{Float64}) =
-    length(alphas) <= SCAN_KNOT_MAX ? ScanKnots(alphas) : alphas
-
-"""
-    build_interps(section_1, section_2, remove_nan) -> (cl, cd, cm, section_aero)
-
-Build the averaged aerodynamic interpolations for the panel between two sections.
-Returns `(cl_interp, cd_interp, cm_interp, section_aero)`, each `nothing` for models
-that do not use it (INVISCID, POLY). With `remove_nan`, `cl`/`cm` clamp (`Flat`) past the
-alpha range but extrapolate linearly (`Line`) over delta, and `cd` extrapolates linearly
-in both; without it, every lookup outside the table is NaN. The concrete return types
-parameterise [`Panel`](@ref) — see [`panel_type`](@ref).
-"""
-function build_interps(section_1::Section, section_2::Section, remove_nan::Bool)
-    cl_i, cd_i, cm_i = remove_nan ?
-        polar_interps(section_1.aero_data, section_2.aero_data, Flat(), Line()) :
-        polar_interps(section_1.aero_data, section_2.aero_data, NaN, NaN)
-    return cl_i, cd_i, cm_i, blend_section_aero(section_1.section_aero,
-        section_2.section_aero, 0.5)
-end
+with_extrapolations(f, remove_nan::Bool) = remove_nan ? f(Flat(), Line()) : f(NaN, NaN)
 
 """
     polar_interps(left, right, flat, line) -> (cl, cd, cm)
 
 Interpolations of the mean of the polars `left` and `right`, extrapolated past the angles
-by `flat` for `cl`/`cm` and by `line` for `cd` and over delta; `nothing` for aero data that
-is not a polar.
+by `flat` for `cl`/`cm` and by `line` for `cd` and over delta (see
+[`with_extrapolations`](@ref)); `nothing` for aero data that is not a polar (INVISCID,
+POLY). Their concrete types parameterise [`Panel`](@ref) — see [`panel_type`](@ref).
 """
 polar_interps(left, right, flat, line) = (nothing, nothing, nothing)
 
@@ -200,7 +186,7 @@ function polar_interps(left::PolarVectorData, right::PolarVectorData, flat, line
     all(size.(left) .== size.(right)) ||
         throw(ArgumentError("Polar data must have same shape"))
     check_same_steps(left[1], right[1], "Alpha")
-    knots = polar_knots(copy(left[1]))
+    knots = PolarKnots(copy(left[1]))
     return (linear_interpolation(knots, (left[2] .+ right[2]) ./ 2; extrapolation_bc=flat),
         linear_interpolation(knots, (left[3] .+ right[3]) ./ 2; extrapolation_bc=line),
         linear_interpolation(knots, (left[4] .+ right[4]) ./ 2; extrapolation_bc=flat))
@@ -222,29 +208,42 @@ end
 
 """
     panel_type(section, remove_nan) -> Type{<:Panel}
-    panel_type(T, interps) -> Type{<:Panel}
+    panel_type(T, polar_interps) -> Type{<:Panel}
 
 The concrete [`Panel`](@ref) type of the panels between sections like `section`, or holding
-the `interps` [`build_interps`](@ref) returns. Since a wing has one aero model, every
-panel shares it, so `Vector{Panel{...}}` is concretely typed.
+the `(cl, cd, cm)` interpolations [`polar_interps`](@ref) returns. Since a wing has one
+aero model, every panel shares it, so `Vector{Panel{...}}` is concretely typed.
 """
-panel_type(section::Section{T}, remove_nan) where {T} =
-    panel_type(T, build_interps(section, section, remove_nan))
+function panel_type(section::Section{T}, remove_nan) where {T}
+    return with_extrapolations(remove_nan) do flat, line
+        panel_type(T, polar_interps(section.aero_data, section.aero_data, flat, line))
+    end
+end
 
-panel_type(::Type{T}, (cl, cd, cm, section_aero)) where {T} = Panel{T,
-    Union{Nothing, typeof(cl)}, Union{Nothing, typeof(cd)}, Union{Nothing, typeof(cm)},
-    Union{Nothing, typeof(section_aero)}}
+panel_type(::Type{T}, (cl, cd, cm)) where {T} = Panel{T, Union{Nothing, typeof(cl)},
+    Union{Nothing, typeof(cd)}, Union{Nothing, typeof(cm)}, Union{Nothing, SectionAero}}
 
-function init_aero!(panel::Panel, section_1::Section{<:Any, A}, section_2::Section{<:Any, A};
-                    remove_nan = true) where {A}
+function init_aero!(panel::Panel, section_1::Section{<:Any, A}, section_2::Section{<:Any, A}
+        ) where {A}
     panel.aero_model = aero_model(A)
     panel.alpha_ref, panel.alpha_window = 0.0, 0.0
     panel.live_shape = nothing
     init_poly_coeffs!(panel, section_1.aero_data, section_2.aero_data)
-    panel.cl_interp, panel.cd_interp, panel.cm_interp, panel.section_aero =
-        build_interps(section_1, section_2, remove_nan)
+    panel.cl_interp, panel.cd_interp, panel.cm_interp = polar_interps(section_1.aero_data,
+        section_2.aero_data, panel_extrapolations(panel)...)
+    panel.section_aero = blend_section_aero(section_1.section_aero,
+        section_2.section_aero, 0.5)
     return nothing
 end
+
+"""
+    panel_extrapolations(panel) -> (flat, line)
+
+The extrapolations of [`with_extrapolations`](@ref) that the panel's type was built for.
+"""
+panel_extrapolations(::Panel{<:Any, Union{Nothing, E}}) where
+    {E <: Interpolations.FilledExtrapolation} = (NaN, NaN)
+panel_extrapolations(::Panel) = (Flat(), Line())
 
 """
     init_poly_coeffs!(panel, left, right)
@@ -375,11 +374,11 @@ function refresh_polar!(old::E, knots, values
 end
 
 "Whether an interpolation's knot container is a view of `knots` rather than a copy."
-reads_from(container::ScanKnots, knots) = container.data === knots
+reads_from(container::PolarKnots, knots) = container.data === knots
 reads_from(container::AbstractVector, knots) = container === knots
 
 "The angles in the container the panel's interpolations were parameterised with."
-same_knots(::ScanKnots, knots) = ScanKnots(knots)
+same_knots(::PolarKnots, knots) = PolarKnots(knots)
 same_knots(::AbstractVector, knots) = knots
 
 """
@@ -416,7 +415,6 @@ function reinit!(
     delta,
     vec;
     init_aero = true,
-    remove_nan = true,
     flip::Bool = false
 )
     if flip
@@ -429,7 +427,7 @@ function reinit!(
         panel.y_airf .*= -1
         panel.z_airf .*= -1
     end
-    init_aero && init_aero!(panel, section_1, section_2; remove_nan)
+    init_aero && init_aero!(panel, section_1, section_2)
     return nothing
 end
 
