@@ -5,6 +5,11 @@
 ### Fixed
 
 - `load_neuralfoil_model` holds a lock while it reads or fills its model cache, so polars built from several tasks at once no longer race on the cache `Dict`; tasks that ask for the same model at the same time get the same object.
+- `linearize(...; backend=nothing)` loads FiniteDiff itself; it used to work only because another dependency had loaded it.
+
+### Added
+
+- `scripts/clib`: build the solve of the V3 kite into a C library with `juliac --trim` and call it from Python. The solve path is now statically typed throughout, so it trims, and its results are the same; the library does not load yet, because NPZ and SciMLBase run code at load time that trimming cannot compile.
 
 ## VortexStepMethod v6.3.0 2026-12-07
 
