@@ -480,6 +480,14 @@ function calculate_relative_alpha_and_relative_velocity(
 end
 
 """
+    flat_plate_weight(alpha)
+
+Share of the flat-plate formula in a `POLY` polar at `alpha` [rad]: zero within ±20°,
+one beyond ±21°, linear in between.
+"""
+flat_plate_weight(alpha) = clamp(abs(rad2deg(alpha)) - 20, 0, 1)
+
+"""
     calculate_cl(panel::Panel, alpha)
     calculate_cl(panel::Panel, alpha, delta)
 
@@ -497,11 +505,10 @@ function calculate_cl(panel::Panel{Tp}, alpha::Ta, delta::Td) where {Tp, Ta, Td}
     isnan(alpha) && return R(NaN)
     alpha = window_alpha(panel, alpha)
     if panel.aero_model == POLY
-        cl = evalpoly(rad2deg(alpha), panel.cl_coeffs)
-        if abs(alpha) > (π/9)
-            cl = 2 * cos(alpha) * sin(alpha)^2
-        end
-        return R(cl)
+        weight = flat_plate_weight(alpha)
+        flat_plate = 2 * cos(alpha) * sin(alpha) * abs(sin(alpha))
+        return R((1 - weight) * evalpoly(rad2deg(alpha), panel.cl_coeffs) +
+                 weight * flat_plate)
     elseif panel.aero_model == INVISCID
         return R(2π * alpha)
     end
@@ -527,10 +534,9 @@ function calculate_cd(panel::Panel{Tp}, alpha::Ta, delta::Td) where {Tp, Ta, Td}
     isnan(alpha) && return R(NaN)
     alpha = window_alpha(panel, alpha)
     if panel.aero_model == POLY
-        if abs(alpha) > (π/9)  # Outside ±20 degrees
-            return R(2 * sin(alpha)^3)
-        end
-        return R(evalpoly(rad2deg(alpha), panel.cd_coeffs))
+        weight = flat_plate_weight(alpha)
+        return R((1 - weight) * evalpoly(rad2deg(alpha), panel.cd_coeffs) +
+                 weight * 2 * abs(sin(alpha))^3)
     elseif panel.aero_model in (POLAR_VECTORS, POLAR_MATRICES)
         cd_interp = panel.cd_interp
         cd_interp === nothing &&

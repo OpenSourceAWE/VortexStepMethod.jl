@@ -25,6 +25,7 @@ solve_tridiagonal!
 frozen_wake!
 calc_forces!
 finite_full
+flat_plate_weight
 calculate_cl
 calculate_cd
 calculate_cm
