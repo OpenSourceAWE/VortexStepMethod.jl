@@ -5,6 +5,7 @@
 ### Fixed
 
 - The Li/Gaunaa spanwise artificial viscosity is off by default again (`is_with_artificial_viscosity = false`), as it was up to v6.2.0. Switched on, a cold LOOP solve a few degrees past stall can stop converging where it converged before, on wings of 3 to 20 panels alike, and where it converges its forces differ. Default solves give the v6.2.0 results again; `is_with_artificial_viscosity = true` still switches it on.
+- `load_neuralfoil_model` holds a lock while it reads or fills its model cache, so polars built from several tasks at once no longer race on the cache `Dict`; tasks that ask for the same model at the same time get the same object.
 
 ## VortexStepMethod v6.3.0 2026-12-07
 
