@@ -36,16 +36,18 @@ This approach is useful for:
 ## Stall branch
 Past stall the circulation can have more than one solution at one inflow: an attached branch, and a stalled one in which some panels are held past their stall angle by the downwash they change on their neighbours. Which one `solve!` returns then depends on the circulation it starts from.
 
-Every polar is split, when its panel is built and whenever its table is rewritten, into attached lift (linear through the zero-lift angle), fully separated lift (Hansen, Gaunaa & Madsen's Kirchhoff value, made never to fall with angle) and the separation `f` at which their blend `f·cl_att + (1 - f)·cl_sep` gives the polar back: [`attached_cl`](@ref), [`separated_cl`](@ref), [`static_separation`](@ref), [`separation_lift`](@ref). A panel whose `separation` is set holds it: its lift is that blend, which never falls with angle, so a solve gives one answer from any starting circulation. `NaN`, the default, reads the polar itself ([`static_cl`](@ref)).
+Every polar is split, when its panel is built and whenever its table is rewritten, into attached lift (linear through the zero-lift angle), fully separated lift (Hansen, Gaunaa & Madsen's Kirchhoff value, made never to fall with angle) and the separation `f` at which their blend `f·cl_att + (1 - f)·cl_sep` gives the polar back: [`attached_cl`](@ref), [`separated_cl`](@ref), [`static_separation`](@ref), [`separation_lift`](@ref). A solve handed a `separation` per panel holds each panel's lift at that blend, which never falls with angle, so it gives one answer from any starting circulation. Nothing is kept between solves: a solve handed none reads the polars again.
 
-[`settle_separation!`](@ref) chooses the branch from the separation instead: starting every panel at `1` finds the branch reached from attached flow, at `0` the one reached from separated flow, and the returned separations say which panels are stalled.
+The solver's `stall_branch` ([`StallBranch`](@ref), also a key of `solver_settings`) picks the branch a solve handed no separation returns. `SEED`, the default, reads the static polars from the starting circulation as before. `ATTACHED` and `STALLED` settle every panel's separation ([`settle_separation!`](@ref)) from attached or fully separated flow, so the answer no longer depends on the starting circulation, and `sol.separation_dist` says which panels are stalled.
 
 ```julia
-attached = settle_separation!(solver, body_aero, ones(length(body_aero.panels)))
-stalled = settle_separation!(solver, body_aero, zeros(length(body_aero.panels)))
+solver = Solver(settings; stall_branch=ATTACHED)
+sol = solve!(solver, body_aero)
+stalled_panels = findall(<(0.5), sol.separation_dist)
+sol = solve!(solver, body_aero; separation=fill(0.4, length(body_aero.panels)))
 ```
 
-A time simulation gets the same choice from physics by integrating `df/dt = (f_st(α) - f)/τ` for each panel and setting `separation` before each solve.
+A time simulation gets the choice from physics instead, by integrating `df/dt = (f_st(α) - f)/τ` for each panel and handing `separation` to each solve.
 
 ## RAM-air kite model
 If running the example `ram_air_kite.jl` fails, try to run the `cleanup.jl` script and then try again. Background: this example caches the calculated polars. Reading cached polars can fail after an update.

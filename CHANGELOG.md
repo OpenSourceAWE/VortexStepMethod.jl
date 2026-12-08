@@ -4,7 +4,7 @@
 
 ### Added
 
-- Every panel's lift polar is split into attached and fully separated lift and the static separation `f` between them (`attached_cl`, `separated_cl`, `static_separation`, `separation_lift`, `static_cl`). A panel holding a `separation` reads the blend, whose lift never falls with angle, so the solve has one answer whatever circulation it starts from; `NaN`, the default, reads the polar as before. `settle_separation!` solves on the stall branch reached from a given separation and returns each panel's, or one per group of panels that share a separation (`units`).
+- Every panel's lift polar is split into attached and fully separated lift and the static separation `f` between them (`attached_cl`, `separated_cl`, `static_separation`, `separation_lift`). `solve!(...; separation)` holds each panel's lift at the blend, whose lift never falls with angle, so the solve has one answer whatever circulation it starts from. The solver setting `stall_branch` (`SEED`, the default and today's behaviour, `ATTACHED` or `STALLED`) picks the branch a solve handed no separation returns, and `sol.separation_dist` reports each panel's separation. `settle_separation!` solves on the stall branch reached from a given separation, per panel or per group of panels that share one (`units`).
 
 ## VortexStepMethod v6.3.0 2026-12-07
 

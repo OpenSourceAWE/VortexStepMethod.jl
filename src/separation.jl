@@ -16,7 +16,7 @@ function split_polar!(panel::Panel)
     alphas = split_knots!(panel.split_alphas, panel.cl_interp)
     lift = resize!(panel.separated_lift, length(alphas))
     for i in eachindex(alphas)
-        lift[i] = ForwardDiff.value(static_cl(panel, alphas[i]))
+        lift[i] = ForwardDiff.value(calculate_cl(panel, alphas[i]))
     end
     alpha_zero = zero_lift_alpha(alphas, lift)
     isnothing(alpha_zero) && return unsplit!(panel, NaN, NaN)
@@ -126,7 +126,7 @@ attached_cl(panel::Panel, alpha) = panel.lift_slope * (alpha - panel.zero_lift_a
 
 Lift coefficient of fully separated flow at `alpha` [rad], linear between the angles the
 polar was split at and held at its ends; `delta` is accepted for symmetry with
-[`static_cl`](@ref), and the split is the one at the panel's stored deflection.
+[`calculate_cl`](@ref), and the split is the one at the panel's stored deflection.
 """
 separated_cl(panel::Panel, alpha) = separated_cl(panel, alpha, panel.delta)
 function separated_cl(panel::Panel{Tp}, alpha::Ta, delta) where {Tp, Ta}
@@ -147,11 +147,20 @@ The separation `f` at which [`separation_lift`](@ref) gives the static polar at 
 [rad]: 1 for attached flow and 0 for fully separated flow.
 """
 static_separation(panel::Panel, alpha) = static_separation(panel, alpha, panel.delta)
-function static_separation(panel::Panel, alpha, delta)
-    separated = separated_cl(panel, alpha, delta)
+static_separation(panel::Panel, alpha, delta) =
+    lift_separation(panel, alpha, calculate_cl(panel, alpha, delta))
+
+"""
+    lift_separation(panel, alpha, cl)
+
+The separation `f` at which [`separation_lift`](@ref) gives the lift coefficient `cl` at
+`alpha` [rad], clamped to between 0 and 1.
+"""
+function lift_separation(panel::Panel, alpha, cl)
+    separated = separated_cl(panel, alpha)
     span = attached_cl(panel, alpha) - separated
     iszero(span) && return one(span)
-    return clamp((static_cl(panel, alpha, delta) - separated) / span, 0, 1)
+    return clamp((cl - separated) / span, 0, 1)
 end
 
 """
@@ -163,34 +172,49 @@ separation_lift(separation, attached, separated) =
     separation * attached + (1 - separation) * separated
 
 """
-    settle_separation!(solver, body_aero, separation; units=nothing, relaxation=0.5,
-                       tol=1e-4, max_iterations=200, throw_on_fail=true) -> Vector
+    held_cl(panel, alpha, separation)
+
+Lift coefficient of `panel` at `alpha` [rad] with its flow held at `separation`, see
+[`separation_lift`](@ref).
+"""
+held_cl(panel::Panel, alpha, separation) =
+    separation_lift(separation, attached_cl(panel, alpha), separated_cl(panel, alpha))
+
+"""
+    settle_separation!(solver, body_aero, separation, gamma_distribution=nothing;
+                       units=nothing, relaxation=0.5, tol=1e-4, max_iterations=200,
+                       throw_on_fail=true, kwargs...) -> Vector
 
 Solve `body_aero` on the stall branch its panels reach from `separation`, one value per
 panel, or per group of panels in `units` (vectors of panel indices sharing one value):
-each pass solves the circulation with every panel holding its value, then moves each
-value by `relaxation` toward the mean [`static_separation`](@ref) of its panels at the
-angles the pass found, until every value is within `tol` of it. Returns the values, which
-the panels keep, and `solver.sol` holds the solution at them. Throws a
-[`SolveFailure`](@ref) if a solve or the settling misses its tolerance, unless
+each pass solves the circulation ([`solve!`](@ref) with `kwargs`) with every panel held at
+its value, then moves each value by `relaxation` toward the mean
+[`static_separation`](@ref) of its panels at the angles the pass found, until every value
+is within `tol` of it. Returns the values; `solver.sol` holds the solution at them. Throws
+a [`SolveFailure`](@ref) if a solve or the settling misses its tolerance, unless
 `throw_on_fail` is false.
 """
-function settle_separation!(solver::Solver, body_aero::BodyAerodynamics, separation;
-                            units=nothing, relaxation=0.5, tol=1e-4, max_iterations=200,
-                            throw_on_fail=true)
-    panels = body_aero.panels
-    groups = something(units, [[i] for i in eachindex(panels)])
+function settle_separation!(solver::Solver{P, U, T}, body_aero::BodyAerodynamics,
+        separation, gamma_distribution=nothing; units=nothing, relaxation=0.5, tol=1e-4,
+        max_iterations=200, throw_on_fail=true, kwargs...) where {P, U, T}
+    groups = something(units, [[i] for i in 1:P])
     length(separation) == length(groups) ||
         throw(DimensionMismatch("One separation per unit: got $(length(separation)) " *
             "for $(length(groups)) units."))
-    values = collect(float.(separation))
+    values = T.(separation)
+    held = zeros(T, P)
+    offset = similar(values)
     for _ in 1:max_iterations
-        for (group, value) in zip(groups, values), i in group
-            panels[i].separation = value
+        for (group, value) in zip(groups, values)
+            held[group] .= value
         end
-        solve!(solver, body_aero; throw_on_fail)
-        offset = [separation_offset(panels, group, solver.lr.alpha_dist)
-                  for group in groups]
+        solve!(solver, body_aero, gamma_distribution; separation=held, throw_on_fail,
+               kwargs...)
+        gamma_distribution = solver.sol.gamma_distribution
+        for (k, group) in enumerate(groups)
+            offset[k] = mean_static_separation(body_aero.panels, group,
+                                               solver.lr.alpha_dist) - values[k]
+        end
         maximum(abs, offset) < tol && return values
         values .+= relaxation .* offset
     end
@@ -199,8 +223,7 @@ function settle_separation!(solver::Solver, body_aero::BodyAerodynamics, separat
     return values
 end
 
-"""How far the separation the panels of `group` hold is from their mean static separation
-at the angles `alphas` [rad]."""
-separation_offset(panels, group, alphas) =
-    sum(static_separation(panels[i], alphas[i]) for i in group) / length(group) -
-    panels[first(group)].separation
+"""Mean [`static_separation`](@ref) of the panels of `group` at the angles `alphas`
+[rad]."""
+mean_static_separation(panels, group, alphas) =
+    sum(static_separation(panels[i], alphas[i]) for i in group) / length(group)

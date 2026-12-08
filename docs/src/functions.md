@@ -111,7 +111,6 @@ calculate_results
 ## Stall branch and separation
 ```@docs
 settle_separation!
-static_cl
 attached_cl
 separated_cl
 static_separation

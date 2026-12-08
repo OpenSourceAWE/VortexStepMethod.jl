@@ -130,7 +130,11 @@ zero_lift_alpha
 steepest_lift_slope
 kirchhoff_separated_cl
 rising_from_zero_lift!
-separation_offset
+mean_static_separation
+lift_separation
+held_cl
+hold_separation!
+loop_cl
 SPLIT_ALPHAS
 refresh_polar!
 polar_column!

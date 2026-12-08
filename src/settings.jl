@@ -166,6 +166,8 @@ Solver configuration, used within [`VSMSettings`](@ref).
 - `type_initial_gamma_distribution`:
     [`ELLIPTIC`](@ref InitialGammaDistribution) or `ZEROS`
     (default `ZEROS`)
+- `stall_branch`: [`SEED`](@ref StallBranch), `ATTACHED` or `STALLED`
+    (default `SEED`)
 - `use_gamma_prev`: Start a solve handed no circulation from the previous
     solve's circulation (default `true`)
 - `core_radius_fraction`: Bound vortex core cut-off, as a fraction of the filament
@@ -194,6 +196,7 @@ Solver configuration, used within [`VSMSettings`](@ref).
     is_with_artificial_viscosity::Bool = true   # Li/Gaunaa post-stall artificial viscosity
     artificial_viscosity_factor::Float64 = 0.035 # viscosity scaling coefficient k
     type_initial_gamma_distribution::InitialGammaDistribution = ZEROS # see: [`InitialGammaDistribution`](@ref)
+    stall_branch::StallBranch = SEED        # see: [`StallBranch`](@ref)
     use_gamma_prev::Bool = true             # start an unseeded solve from the last one
     core_radius_fraction::Float64 = 0.05
     mu::Float64 = 1.81e-5                   # dynamic viscosity [N·s/m²]
@@ -312,6 +315,7 @@ function VSMSettings(filename; data_prefix=true)
         end
         delete!(solver_data_clean, "aerodynamic_model_type")
         delete!(solver_data_clean, "type_initial_gamma_distribution")
+        delete!(solver_data_clean, "stall_branch")
         
         # Use StructMapping for the basic fields
         vsm_settings.solver_settings = convertdict(SolverSettings, solver_data_clean)
@@ -319,6 +323,8 @@ function VSMSettings(filename; data_prefix=true)
         # Handle enum conversions manually
         vsm_settings.solver_settings.aerodynamic_model_type = parse_enum(Model, solver_data["aerodynamic_model_type"])
         vsm_settings.solver_settings.type_initial_gamma_distribution = parse_enum(InitialGammaDistribution, solver_data["type_initial_gamma_distribution"])
+        vsm_settings.solver_settings.stall_branch =
+            parse_enum(StallBranch, get(solver_data, "stall_branch", "SEED"))
 
         # Override with calculated totals
         vsm_settings.solver_settings.n_panels = n_panels

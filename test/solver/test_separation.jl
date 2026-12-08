@@ -49,7 +49,7 @@ wing_cl(sol) = sum(sol.cl_dist .* sol.panel_area_dist) / sum(sol.panel_area_dist
         rebuilt = [separation_lift(static_separation(panel, alpha),
                                    attached_cl(panel, alpha), separated_cl(panel, alpha))
                    for alpha in alphas]
-        @test rebuilt ≈ static_cl.(Ref(panel), alphas) atol=1e-12
+        @test rebuilt ≈ calculate_cl.(Ref(panel), alphas) atol=1e-12
         @test all(0 .<= static_separation.(Ref(panel), alphas) .<= 1)
     end
 
@@ -69,15 +69,6 @@ wing_cl(sol) = sum(sol.cl_dist .* sol.panel_area_dist) / sum(sol.panel_area_dist
         end
     end
 
-    @testset "calculate_cl reads the static polar unless a separation is held" begin
-        alpha = deg2rad(14)
-        @test isnan(panel.separation)
-        @test calculate_cl(panel, alpha) == static_cl(panel, alpha)
-        panel.separation = 1.0
-        @test calculate_cl(panel, alpha) ≈ attached_cl(panel, alpha)
-        panel.separation = NaN
-    end
-
     @testset "a rewritten polar is split again" begin
         rewritten = first(stall_wing()[1].panels)
         polar = stall_polar()
@@ -95,13 +86,33 @@ wing_cl(sol) = sum(sol.cl_dist .* sol.panel_area_dist) / sum(sol.panel_area_dist
     set_va!(body_aero, 15.0 .* [cosd(alpha_stall), 0.0, sind(alpha_stall)])
 
     @testset "a held separation gives one solution whatever the circulation seed" begin
-        for panel in body_aero.panels
-            panel.separation = 0.4
-        end
+        held = fill(0.4, 8)
         cls = map((nothing, fill(0.5, 8), fill(5.0, 8))) do seed
-            wing_cl(solve!(solver, body_aero, seed; throw_on_fail=true))
+            wing_cl(solve!(solver, body_aero, seed; separation=held, throw_on_fail=true))
         end
         @test maximum(cls) - minimum(cls) < 1e-6
+        @test solver.sol.separation_dist == held
+        @test_throws DimensionMismatch solve!(solver, body_aero; separation=ones(3))
+    end
+
+    @testset "a solve handed no separation reads the static polars again" begin
+        static = solve!(solver, body_aero; throw_on_fail=true)
+        @test static.cl_dist ≈ calculate_cl.(body_aero.panels, solver.lr.alpha_dist)
+        @test static.separation_dist ≈
+              static_separation.(body_aero.panels, solver.lr.alpha_dist)
+    end
+
+    @testset "the stall branch setting settles the separation itself" begin
+        branch_cl(branch, seed) = wing_cl(solve!(
+            Solver(8, 9; rtol=1e-9, stall_branch=branch), body_aero, seed;
+            throw_on_fail=true))
+        for branch in (ATTACHED, STALLED)
+            cls = [branch_cl(branch, seed) for seed in (nothing, fill(0.5, 8),
+                                                        fill(5.0, 8))]
+            @test maximum(cls) - minimum(cls) < 1e-3
+        end
+        @test branch_cl(ATTACHED, nothing) > branch_cl(STALLED, nothing) + 0.1
+        @test_throws ArgumentError solve(Solver(8, 9; stall_branch=ATTACHED), body_aero)
     end
 
     @testset "the settled branch is chosen by the separation it starts from" begin
@@ -121,15 +132,12 @@ wing_cl(sol) = sum(sol.cl_dist .* sol.panel_area_dist) / sum(sol.panel_area_dist
         shared = settle_separation!(solver, body_aero, ones(2); units)
         @test length(shared) == 2
         for (unit, value) in zip(units, shared)
-            @test all(body_aero.panels[i].separation == value for i in unit)
+            @test all(solver.sol.separation_dist[unit] .== value)
             static = sum(static_separation(body_aero.panels[i], solver.lr.alpha_dist[i])
                          for i in unit) / length(unit)
             @test value ≈ static atol=1e-4
         end
         @test_throws DimensionMismatch settle_separation!(solver, body_aero, ones(3);
                                                           units)
-    end
-    for panel in body_aero.panels
-        panel.separation = NaN
     end
 end

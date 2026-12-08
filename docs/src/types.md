@@ -8,6 +8,7 @@ WingType
 AeroModel
 PanelDistribution
 InitialGammaDistribution
+StallBranch
 SolverType
 SolverStatus
 ```

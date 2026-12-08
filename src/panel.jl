@@ -41,7 +41,6 @@ kite aero body (KA) frame.
 - `alpha_window`::Float64=0: half width [rad] the table reaches; 0 = unbounded
 - `alpha_knots`::Vector{Float64}=Float64[]: ascending angles [rad] the panel's own table holds values at
 - `live_shape`::Union{Nothing, KulfanParameters}=nothing: the deformed airfoil the polar was generated from
-- `separation`::T=NaN: held separation `f` the lift is read at, 1 attached and 0 fully separated; `NaN` reads the static polar, see [`separation_lift`](@ref)
 - `lift_slope`::Float64=2π: attached lift slope [1/rad] of the panel's polar split, see [`split_polar!`](@ref)
 - `zero_lift_alpha`::Float64=0: zero-lift angle [rad] of that split
 - `split_alphas`::Vector{Float64}=Float64[]: angles [rad] the separated lift is tabulated at
@@ -84,7 +83,6 @@ kite aero body (KA) frame.
     alpha_window::Float64 = 0.0
     alpha_knots::Vector{Float64} = Float64[]
     live_shape::Union{Nothing, KulfanParameters} = nothing
-    separation::T = T(NaN)
     lift_slope::Float64 = 2π
     zero_lift_alpha::Float64 = 0.0
     split_alphas::Vector{Float64} = Float64[]
@@ -495,9 +493,8 @@ end
     calculate_cl(panel::Panel, alpha)
     calculate_cl(panel::Panel, alpha, delta)
 
-Calculate lift coefficient for given angle of attack `alpha` [rad]: the static polar
-([`static_cl`](@ref)), or with a held `separation` its [`separation_lift`](@ref). The
-3-arg form evaluates the `(α, δ)` polar (`POLAR_MATRICES`) at the passed flap
+Calculate lift coefficient for given angle of attack `alpha` [rad]. The 3-arg
+form evaluates the `(α, δ)` polar (`POLAR_MATRICES`) at the passed flap
 deflection `delta` [rad] instead of the panel's stored `delta`; the 2-arg form
 forwards with `panel.delta`. Other aero models ignore `delta`.
 
@@ -505,20 +502,7 @@ forwards with `panel.delta`. Other aero models ignore `delta`.
 - `Float64`: Lift coefficient (Cl)
 """
 calculate_cl(panel::Panel, alpha) = calculate_cl(panel, alpha, panel.delta)
-function calculate_cl(panel::Panel, alpha, delta)
-    isnan(panel.separation) && return static_cl(panel, alpha, delta)
-    return separation_lift(panel.separation, attached_cl(panel, alpha),
-                           separated_cl(panel, alpha, delta))
-end
-
-"""
-    static_cl(panel::Panel, alpha, delta=panel.delta)
-
-The lift coefficient of the panel's polar itself at `alpha` [rad], whatever separation
-the panel holds.
-"""
-static_cl(panel::Panel, alpha) = static_cl(panel, alpha, panel.delta)
-function static_cl(panel::Panel{Tp}, alpha::Ta, delta::Td) where {Tp, Ta, Td}
+function calculate_cl(panel::Panel{Tp}, alpha::Ta, delta::Td) where {Tp, Ta, Td}
     R = promote_type(Tp, Ta, Td)
     isnan(alpha) && return R(NaN)
     alpha = window_alpha(panel, alpha)
