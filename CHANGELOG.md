@@ -40,6 +40,8 @@
   and the `linearize` outputs and Jacobian rows taken from it grow with the panels per
   section.
 - `velocity_3D_trailing_vortex_semiinfinite!` returns zero on its own axis, not `NaN`.
+- BREAKING: `refine!` with `LINEAR` or `COSINE` respaces the sections also when there are
+  already `n_panels + 1` of them, as Python v2.3.0 does; use `UNCHANGED` to keep them.
 - BREAKING: `solve` and `calculate_results` are removed; use `solve!`, which returns the
   solver's `VSMSolution`, and `solve!(solver, body_aero, nothing)` to start from a fresh
   circulation as `solve` did. Keys that became other fields: `Fx`/`Fy`/`Fz` → `force`,

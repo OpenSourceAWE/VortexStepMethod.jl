@@ -656,6 +656,25 @@ end
         end
     end
 
+    @testset "LINEAR and COSINE respace sections when the count already matches" begin
+        n_panels = 4
+        span = 10.0
+        theta = range(0, π; length=n_panels+1)
+        expected_y = Dict(LINEAR => range(span/2, -span/2; length=n_panels+1),
+                          COSINE => span/2 .* cos.(theta),
+                          UNCHANGED => [5.0, 4.5, 0.0, -2.0, -5.0],
+                          SPLIT_PROVIDED => [5.0, 4.5, 0.0, -2.0, -5.0])
+        for (distribution, ys) in expected_y
+            wing = Wing(n_panels; spanwise_distribution=distribution)
+            for y in (5.0, 4.5, 0.0, -2.0, -5.0)
+                add_section!(wing, [0.0, y, 0.0], [-1.0, y, 0.0], INVISCID)
+            end
+            refine!(wing)
+            @test [sec.LE_point[2] for sec in wing.refined_sections] ≈ ys atol=1e-12
+            @test wing.refined_panel_mapping == 1:n_panels
+        end
+    end
+
     @testset "COSINE concentrates panels at tips" begin
         n_panels = 20
         span = 10.0
