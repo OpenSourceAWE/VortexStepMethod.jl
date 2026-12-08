@@ -1,5 +1,6 @@
 
 using Test
+using NPZ
 using VortexStepMethod
 using VortexStepMethod: read_aero_matrix
 using VortexStepMethod.AirfoilAero: write_aero_matrix

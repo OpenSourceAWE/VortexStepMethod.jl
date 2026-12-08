@@ -3,7 +3,6 @@ module ObjAdapter
 using LinearAlgebra
 using Interpolations
 using Statistics
-using NonlinearSolve
 using Printf
 using DelimitedFiles
 import YAML

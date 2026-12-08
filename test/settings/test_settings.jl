@@ -1,3 +1,4 @@
+using NPZ
 using VortexStepMethod
 using VortexStepMethod: ObjAdapter
 using Test

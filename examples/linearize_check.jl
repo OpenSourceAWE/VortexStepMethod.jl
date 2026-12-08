@@ -7,6 +7,7 @@ using GLMakie
 using MakieControlPlots
 using DifferentiationInterface
 using LinearAlgebra
+using NPZ
 using VortexStepMethod
 using VortexStepMethod.ObjAdapter
 using VortexStepMethod: linearize, unrefined_deform!, reinit!

@@ -49,7 +49,6 @@ Find the center and radius of the kite's curvature circle.
   - gamma_tip: Angle of the kite tip from z-axis
 """
 function find_circle_center_and_radius(vertices)
-    r = zeros(2)
     v_min = zeros(3)
     v_tip = zeros(3)
     v_min .= Inf
@@ -76,24 +75,15 @@ function find_circle_center_and_radius(vertices)
         end
     end
 
-    function r_diff!(du, u, _)
-        z_local = u[1]
-        r .= Inf
-        r[1] = sqrt(v_min[2]^2 + (v_min[3] - z_local)^2)
-        r[2] = sqrt(v_tip[2]^2 + (v_tip[3] - z_local)^2)
-        du[1] = r[1] - r[2]
-        return nothing
-    end
-
-    prob = NonlinearProblem(r_diff!, [v_min[3]-0.1], nothing)
-    result = NonlinearSolve.solve(prob, NewtonRaphson(; autodiff=AutoFiniteDiff(; relstep = 1e-3, absstep = 1e-3)); abstol = 1e-2)
-    r_diff!(zeros(1), result, nothing)
-    z_center = result[1]
+    # the centre on the z axis is equidistant from the middle vertex and the tip
+    z_center = (sum(abs2, v_tip[2:3]) - sum(abs2, v_min[2:3])) /
+        (2 * (v_tip[3] - v_min[3]))
+    radius = hypot(v_min[2], v_min[3] - z_center)
 
     gamma_tip = atan(-v_tip[2], (v_tip[3] - z_center))
     @assert gamma_tip > 0.0
 
-    return z_center, r[1], gamma_tip
+    return z_center, radius, gamma_tip
 end
 
 """
