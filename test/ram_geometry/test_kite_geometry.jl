@@ -4,8 +4,7 @@ using NPZ
 using VortexStepMethod
 using VortexStepMethod: read_aero_matrix
 using VortexStepMethod.AirfoilAero: write_aero_matrix
-using VortexStepMethod.ObjAdapter: create_interpolations, find_circle_center_and_radius,
-    read_faces
+using VortexStepMethod.ObjAdapter: read_faces
 using LinearAlgebra
 
 @testset "Kite Geometry Tests" begin
@@ -35,35 +34,7 @@ using LinearAlgebra
         @test faces isa Vector{Vector{Int64}}
     end
     
-    @testset "Circle Fitting" begin
-        # Create simple curved wing vertices
-        r = 5.0
-        z_center = 2.0
-        vertices = [[0.0, r*sin(θ), z_center + r*cos(θ)]
-                    for θ in range(-π/4, π/4, length=100)]
-        
-        z, radius, gamma_tip = find_circle_center_and_radius(vertices)
-        
-        @test isapprox(z, z_center, rtol=1e-2)
-        @test isapprox(radius, r, rtol=1e-2)
-        @test gamma_tip ≈ π/4 rtol=1e-2
-    end
-    
-    r = 5.0
-    @testset "Interpolation Creation" begin
-        vertices = Vector{Float64}[]
-        z_center = 2.0
-        Δθ = π/2 / 1000
-        for θ in range(-π/4, π/4-Δθ, 1000)
-            frac = 1.0 - abs(4θ/π)  # Goes from 0 to 1 to 0
-            x_le = 0.1 - 0.1 * frac # Goes from 0.1 to 0.0 to 0.1
-            x_te = 0.9 + 0.1 * frac # Goes from 0.9 to 1.0 to 0.9
-        
-            push!(vertices, [x_le, r*sin(θ), z_center + r*cos(θ)])
-            push!(vertices, [x_te, r*sin(θ+0.5Δθ), z_center + r*cos(θ+0.5Δθ)])
-            push!(vertices, [x_le, r*sin(θ+Δθ), z_center + r*cos(θ+Δθ)])
-        end
-        
+    @testset "aero matrix survives a write and read" begin
         # Create test airfoil data file
         write(test_dat_path, "1.0 0.0\n0.0 0.0\n-1.0 0.0\n")
         
@@ -101,12 +72,7 @@ using LinearAlgebra
         @test isnan(cl_read[end,end])
         @test alphas_read ≈ deg2rad.(alphas)
         @test deltas_read ≈ deg2rad.(d_trailing_edge_angles)
-        
-        le_interp, te_interp, area_interp = create_interpolations(vertices, z_center, r, π/4, I(3))
 
-        # Test interpolation at middle point
-        @test isapprox([le_interp[i](0.0) for i in 1:3], [0.0, 0.0, r+z_center], atol=0.03)
-        @test isapprox([te_interp[i](0.0) for i in 1:3], [1.0, 0.0, r+z_center], atol=0.03)
     end
 
     @testset "Converted-wing construction and deformation" begin

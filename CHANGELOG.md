@@ -9,7 +9,11 @@
 
 ### Added
 
-- `scripts/clib`: build the solve of the V3 kite into a C library with `juliac --trim` and call it from Python. The solve path is now statically typed throughout, so it trims, and its results are the same; the library does not load yet, because NPZ and SciMLBase run code at load time that trimming cannot compile.
+- `scripts/clib`: build the solve of the V3 kite into a C library with `juliac --trim` and call it from Python. The solve path is now statically typed throughout, so it trims, and its results are the same.
+
+### Changed
+
+- BREAKING: NeuralFoil reads its weights through the NPZ package extension, so `using NPZ` has to come before the first NeuralFoil solve; without it the solve errors and says so. `using VortexStepMethod` no longer loads NPZ, NonlinearSolve or SciMLBase, which is what lets the solve compile into a trimmed C library, and it no longer installs LinearSolve or MKL. `solve` and `solve!` are CommonSolve's functions, the ones the SciML packages also extend.
 
 ## VortexStepMethod v6.3.0 2026-12-07
 
