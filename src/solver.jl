@@ -134,7 +134,7 @@ Main solver structure for the Vortex Step Method.See also: [`solve`](@ref)
 - `relaxation_factor`::Float64 = 0.03: Relaxation factor for convergence 
 
 ## Artificial viscosity settings
-- `is_with_artificial_viscosity`::Bool = true: Apply the Li/Gaunaa spanwise artificial
+- `is_with_artificial_viscosity`::Bool = false: Apply the Li/Gaunaa spanwise artificial
     viscosity (TORQUE 2026) to post-stall panels in the LOOP solver
 - `artificial_viscosity_factor`::Float64 = 0.035: Coefficient k in the viscosity scaling
     (the conservative envelope from the paper)
