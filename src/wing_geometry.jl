@@ -1117,14 +1117,11 @@ sections. For refined section i, the interpolated value is:
 
 Each refined quarter-chord point is projected onto the nearest unrefined bay (the
 straight segment between two consecutive unrefined quarter-chord points); `left_idx`
-is that bay and `weight` is one minus the projection parameter. The weights are
-therefore local to each bay: a mirror-symmetric wing gets mirror-symmetric weights,
-and a refined section that coincides with an unrefined one gets it exactly. (Matching
-cumulative arc length from the first tip instead accumulates the length difference
-between the refined and the unrefined path, since billowing or a curved wing make them
-differ, so the weights drift towards the other tip.) The first refined section is pinned to `left_idx == 1`, `weight == 1` (returns
-`unrefined[1]` exactly) and the last refined section to `left_idx == n_unref - 1`,
-`weight == 0` (returns `unrefined[end]` exactly).
+is that bay and `weight` is one minus the projection parameter, so a refined section
+that coincides with an unrefined one gets it exactly. The first refined section is
+pinned to `left_idx == 1`, `weight == 1` (returns `unrefined[1]` exactly) and the last
+refined section to `left_idx == n_unref - 1`, `weight == 0` (returns `unrefined[end]`
+exactly).
 
 `reuse_aero_data` keeps the surface tables the refined sections already hold
 instead of reblending them from the unrefined ones, the same preservation

@@ -4,12 +4,21 @@
 
 ### Fixed
 
-- `compute_refined_section_interpolation!` gives mirror-symmetric weights on a
-  mirror-symmetric wing. It matched quarter-chord arc length counted from the first tip,
-  and the refined path is longer (billowing) or shorter (a curved wing) than the path
-  through the unrefined sections, so the weights drifted towards the other tip (up to
-  0.18 of a bay on the V3 geometry). Each refined section is now projected onto the
-  nearest unrefined bay.
+- `compute_refined_section_interpolation!` gives mirror-symmetric weights on a mirror-symmetric wing: each refined section is projected onto the nearest unrefined bay instead of matched by arc length from the first tip, which drifted up to 0.18 of a bay on the V3 geometry.
+- `load_neuralfoil_model` holds a lock while it reads or fills its model cache, so polars built from several tasks at once no longer race on the cache `Dict`; tasks that ask for the same model at the same time get the same object.
+
+## VortexStepMethod v6.3.0 2026-12-07
+
+### Changed
+
+- The Li/Gaunaa spanwise artificial viscosity is on by default (`is_with_artificial_viscosity = true` in `SolverSettings`, which `Solver` now takes its default from). LOOP solves where any panel's lift slope turns negative give different results; the others give the same results 1.3–1.5 times slower. NONLIN solves are unchanged. `is_with_artificial_viscosity = false` restores the previous behaviour, the Python VSM's default.
+- Fixed: `solve!` and `solve` start from a circulation they are handed even when `use_gamma_prev` is false; that setting used to replace it with the initial distribution, so a warm-started sweep restarted every point cold. `use_gamma_prev` now only decides where a solve handed none starts.
+
+## VortexStepMethod v6.2.0 2026-12-07
+
+### Changed
+
+- `plot_polars` is now MakieControlPlots' function, and VortexStepMethod's plotting extension adds a method to it for vectors of solvers and `BodyAerodynamics`, so `using VortexStepMethod, MakieControlPlots` no longer leaves `plot_polars` undefined. Plain `plot_polars(...)` calls keep working when they pass vectors of solvers and of `BodyAerodynamics`, as every example does; tuples no longer match. Calls written `VortexStepMethod.plot_polars(...)` have to become `MakieControlPlots.plot_polars(...)` or plain `plot_polars(...)`, and scripts that load MakieControlPlots with `import` have to switch to `using`. Requires MakieControlPlots 0.1.28.
 
 ## VortexStepMethod v6.1.0 2026-10-04
 
