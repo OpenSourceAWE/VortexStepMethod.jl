@@ -14,7 +14,7 @@ authors:
 title: "VortexStepMethod.jl"
 keywords:
   - Airborne Wind Energy, AWE, AWES, Vortex step methods
-version: "6.2.0"
+version: "6.3.0"
 doi: "10.5281/zenodo.XXXXX"
 date-released: "2026-12-07"
 license: MIT
