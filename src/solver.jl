@@ -100,6 +100,19 @@ end
 @with_kw struct BaseResult{P, T}
     va_dist::MVector{P, T} = zeros(MVector{P, T})
     va_unit_dist::Matrix{T} = zeros(T, P, 3)
+    gamma_initial::Vector{T} = zeros(T, P)
+end
+
+# Work buffers of gamma_loop!, sized once per solver.
+@with_kw struct LoopBuffers{P, T}
+    va_magw_dist::Vector{T}             = zeros(T, P)
+    gamma::Vector{T}                    = zeros(T, P)
+    abs_gamma_new::Vector{T}            = zeros(T, P)
+    cl_dist::Vector{T}                  = zeros(T, P)
+    induced_velocity_all::Matrix{T}     = zeros(T, P, 3)
+    relative_velocity_dist::Matrix{T}   = zeros(T, P, 3)
+    relative_velocity_crossz::Matrix{T} = zeros(T, P, 3)
+    v_acrossz_dist::Matrix{T}           = zeros(T, P, 3)
 end
 
 @inline function check_reference_point(reference_point, ::Type{T}=Float64) where {T}
@@ -194,9 +207,7 @@ sol::VSMSolution = VSMSolution(): The result of calling [`solve!`](@ref)
     lr::LoopResult{P, T} = LoopResult{P, T}()
     br::BaseResult{P, T} = BaseResult{P, T}()
     viscosity::ViscosityBuffers{P, T} = ViscosityBuffers{P, T}()
-    cache::Vector{PreallocationTools.LazyBufferCache{typeof(identity), typeof(identity)}} = [LazyBufferCache() for _ in 1:8]
-    cache_base::Vector{PreallocationTools.LazyBufferCache{typeof(identity), typeof(identity)}}  = [LazyBufferCache()]
-    cache_lin::Vector{PreallocationTools.LazyBufferCache{typeof(identity), typeof(identity)}} = [LazyBufferCache() for _ in 1:4]
+    loop::LoopBuffers{P, T} = LoopBuffers{P, T}()
 
     # Solution
     sol::VSMSolution{P, U, T} = VSMSolution{P, U, T}()
@@ -718,7 +729,7 @@ function solve_base!(solver::Solver{P, U, T}, body_aero::BodyAerodynamics, gamma
         solver.core_radius_fraction, solver.br.va_dist, solver.br.va_unit_dist)
 
     # Initialize gamma distribution
-    gamma_initial = solver.cache_base[1][solver.sol._chord_dist]
+    gamma_initial = solver.br.gamma_initial
     if isnothing(gamma_distribution)
         if solver.type_initial_gamma_distribution == ELLIPTIC
             calculate_circulation_distribution_elliptical_wing(gamma_initial, body_aero)
@@ -930,14 +941,8 @@ function gamma_loop!(
     solver.lr.alpha_dist .= body_aero.alpha_dist
     solver.lr.v_rel_dist .= body_aero.v_rel_dist
     
-    va_magw_dist             = solver.cache[1][solver.lr.v_rel_dist]
-    gamma                    = solver.cache[2][solver.lr.gamma_new]
-    abs_gamma_new            = solver.cache[3][solver.lr.gamma_new]
-    induced_velocity_all     = solver.cache[4][va_vec_dist]
-    relative_velocity_dist   = solver.cache[5][va_vec_dist]
-    relative_velocity_crossz = solver.cache[6][va_vec_dist]
-    v_acrossz_dist           = solver.cache[7][va_vec_dist]
-    cl_dist                  = solver.cache[8][solver.lr.gamma_new]
+    (; va_magw_dist, gamma, abs_gamma_new, cl_dist, induced_velocity_all,
+        relative_velocity_dist, relative_velocity_crossz, v_acrossz_dist) = solver.loop
 
     AIC_x = @view body_aero.AIC[:, :, 1]
     AIC_y = @view body_aero.AIC[:, :, 2]

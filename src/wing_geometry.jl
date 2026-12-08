@@ -1727,9 +1727,14 @@ Lowest and highest projection of the unrefined sections' LE and TE points on `wi
 """
 function spanwise_extent(wings, spanwise_direction)
     axis = normalize(spanwise_direction)
-    return extrema(dot(point, axis) for wing in wings
-                   for section in wing.unrefined_sections
-                   for point in (section.LE_point, section.TE_point))
+    lo = hi = dot(first(first(wings).unrefined_sections).LE_point, axis)
+    for wing in wings, section in wing.unrefined_sections
+        for point in (section.LE_point, section.TE_point)
+            projection = dot(point, axis)
+            lo, hi = min(lo, projection), max(hi, projection)
+        end
+    end
+    return lo, hi
 end
 spanwise_extent(wing::AbstractWing) = spanwise_extent((wing,), wing.spanwise_direction)
 
