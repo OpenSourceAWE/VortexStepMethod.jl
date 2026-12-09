@@ -82,6 +82,7 @@ end
 # Output of the function gamma_loop!
 @with_kw mutable struct LoopResult{P, T}
     converged::Bool                  = false
+    physical::Bool                   = true
     gamma_new::MVector{P, T}         = zeros(MVector{P, T})
     alpha_dist::MVector{P, T}        = zeros(MVector{P, T})
     v_rel_dist::MVector{P, T}        = zeros(MVector{P, T})
@@ -323,11 +324,12 @@ Main solving routine for the aerodynamic model. Reference point is in the kite a
 - reference_point=solver.reference_point
 - moment_frac=0.1: X-coordinate of normalized panel around which the moment distribution should be calculated.
 - throw_on_fail=false: If true, throw a [`SolveFailure`](@ref) instead of returning a
-  solution that missed the solver's tolerances or carries a non-finite coefficient.
+  solution that is not `FEASIBLE` or carries a non-finite coefficient.
 
 # Returns
 The solution of type [`VSMSolution`](@ref), whose `solver_status` is `FAILURE` when the
-circulation loop missed the solver's tolerances.
+circulation loop missed the solver's tolerances, and `INFEASIBLE` when it met them at a
+circulation whose induced speed exceeds the onset speed at some panel.
 """
 function solve!(solver::Solver{P, U, T}, body_aero::BodyAerodynamics, gamma_distribution=nothing;
         log=false, reference_point=solver.reference_point, moment_frac=0.1,
@@ -346,6 +348,8 @@ function solve!(solver::Solver{P, U, T}, body_aero::BodyAerodynamics, gamma_dist
 
     sol = calc_forces!(solver, body_aero; reference_point, moment_frac)
     throw_on_fail || return sol
+    solver.lr.physical || throw(SolveFailure("VSM solve converged to a circulation " *
+        "whose induced speed exceeds the onset speed."))
     solver.lr.converged || throw(SolveFailure(
         "VSM solve did not converge in $(solver.max_iterations) iterations."))
     all(finite_full, sol.force_coeffs) && all(finite_full, sol.moment_coeffs) ||
@@ -571,12 +575,8 @@ function calc_forces!(solver::Solver{P, U, T}, body_aero::BodyAerodynamics;
     # Keep solve! fast: center-of-pressure is only computed in solve() dictionary path.
     solver.sol.center_of_pressure = nothing
     empty!(solver.sol.panel_cp_locations)
-    if converged
-        # TODO: Check if the result if feasible if converged
-        solver.sol.solver_status = FEASIBLE
-    else
-        solver.sol.solver_status = FAILURE
-    end
+    solver.sol.solver_status = converged ? FEASIBLE :
+        solver.lr.physical ? FAILURE : INFEASIBLE
 
     return solver.sol
 end
@@ -897,6 +897,20 @@ function apply_artificial_viscosity!(gamma, buffers::ViscosityBuffers, panels, a
 end
 
 """
+    accept_root!(lr::LoopResult, induced_velocity, va_dist)
+
+Mark the root of the circulation equations in `lr` as converged where it is physical:
+every panel's induced speed, row `i` of `induced_velocity`, is below its onset speed
+`va_dist[i]`. Otherwise mark it as not physical and not converged.
+"""
+function accept_root!(lr::LoopResult, induced_velocity, va_dist)
+    lr.physical = all(i -> sum(abs2, matrix_row(induced_velocity, i)) < va_dist[i]^2,
+        eachindex(va_dist))
+    lr.converged = lr.physical
+    return nothing
+end
+
+"""
     gamma_loop!(solver::Solver, AIC_x::Matrix{Float64},
               AIC_y::Matrix{Float64}, AIC_z::Matrix{Float64},
               panels::AbstractVector{<:Panel}, relaxation_factor::Float64; log=true)
@@ -906,7 +920,8 @@ Main iteration loop for calculating circulation distribution.
 Both solvers converge on the fixed-point residual `F(gamma) - gamma`, measured
 relative to the largest circulation: the LOOP solver takes under-relaxed steps
 towards `F(gamma)`, the NONLIN solver a Newton step with a finite-difference
-Jacobian, backtracked until it reduces the residual.
+Jacobian, backtracked until it reduces the residual. A root counts as converged only
+where it is physical, see [`accept_root!`](@ref).
 
 When `solver.is_with_artificial_viscosity` is set, the LOOP solver replaces the
 explicit target `F(gamma)` with the implicit Li/Gaunaa solution
@@ -926,6 +941,7 @@ function gamma_loop!(
     y_airf_dist = solver.sol._y_airf_dist
     z_airf_dist = solver.sol._z_airf_dist
     solver.lr.converged   = false
+    solver.lr.physical    = true
     n_panels    = length(body_aero.panels)
     solver.lr.alpha_dist .= body_aero.alpha_dist
     solver.lr.v_rel_dist .= body_aero.v_rel_dist
@@ -972,7 +988,6 @@ function gamma_loop!(
             residual[i] -= gamma_iter[i]
         end
 
-        solver.lr.converged = false
         for iter in 1:solver.max_iterations
             @inbounds for j in 1:n_panels
                 for i in 1:n_panels
@@ -1003,6 +1018,7 @@ function gamma_loop!(
             # Past stall the full Newton step overshoots into a cycle, so take the
             # largest of 1, 1/2 ... 1/64 of it that brings the residual down.
             step_fraction = 1.0
+            residual_norm_new = residual_norm
             for _ in 1:7
                 @inbounds for i in 1:n_panels
                     gamma_perturbed[i] = gamma_iter[i] - step_fraction * residual[i]
@@ -1018,11 +1034,11 @@ function gamma_loop!(
                 @inbounds for i in 1:n_panels
                     residual_perturbed[i] -= gamma_perturbed[i]
                 end
-                maximum(abs, residual_perturbed) < residual_norm && break
+                residual_norm_new = maximum(abs, residual_perturbed)
+                residual_norm_new < residual_norm && break
                 step_fraction /= 2
             end
 
-            max_step = maximum(abs, residual)
             ref = solver.tol_reference_error
             @inbounds for i in 1:n_panels
                 gamma_iter[i] = gamma_perturbed[i]
@@ -1030,8 +1046,8 @@ function gamma_loop!(
                 g = abs(gamma_iter[i])
                 g > ref && (ref = g)
             end
-            if max_step < solver.atol + solver.rtol * ref
-                solver.lr.converged = true
+            if residual_norm_new < solver.atol + solver.rtol * ref
+                accept_root!(solver.lr, induced_velocity_all, solver.br.va_dist)
                 break
             end
         end
@@ -1094,7 +1110,7 @@ function gamma_loop!(
             @debug "Iteration: $i, normalized_error: $normalized_error"
 
             if normalized_error < solver.rtol
-                solver.lr.converged = true
+                accept_root!(solver.lr, induced_velocity_all, solver.br.va_dist)
                 break
             end
         end

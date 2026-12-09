@@ -369,6 +369,52 @@ end
     @test solve!(converged, body_aero; throw_on_fail=true) isa VSMSolution
 end
 
+"""
+    stall_polar()
+
+Polar vectors over the full circle: thin-airfoil lift up to a stall at 15 deg, blended
+over 10 deg into a flat plate with normal force `1.98 sin(alpha)`.
+"""
+function stall_polar()
+    alphas = deg2rad.(-180.0:1.0:180.0)
+    stall = deg2rad(15.0)
+    blend = @. clamp((abs(alphas) - stall) / deg2rad(10.0), 0.0, 1.0)
+    normal = @. 1.98 * sin(alphas)
+    cl = @. ifelse(abs(alphas) <= stall, 2pi * alphas,
+        (1 - blend) * 2pi * stall * sign(alphas) + blend * normal * cos(alphas))
+    cd = @. 0.01 + 0.02 * min(alphas^2, stall^2) + blend * normal * sin(alphas)
+    return alphas, cl, cd, zeros(length(alphas))
+end
+
+@testset "NONLIN reports converged only at a physical circulation" begin
+    wing = Wing(20; spanwise_distribution=LINEAR)
+    add_section!(wing, [0.0, 5.0, 0.0], [1.0, 5.0, 0.0], POLAR_VECTORS, stall_polar())
+    add_section!(wing, [0.0, -5.0, 0.0], [1.0, -5.0, 0.0], POLAR_VECTORS, stall_polar())
+    refine!(wing)
+    body_aero = BodyAerodynamics([wing])
+    loop = Solver(wing.n_panels, wing.n_unrefined_sections; aerodynamic_model_type=VSM)
+    nonlin = Solver(wing.n_panels, wing.n_unrefined_sections; solver_type=NONLIN,
+        aerodynamic_model_type=VSM)
+
+    for alpha in (16.0, 20.0, 30.0)
+        set_va!(body_aero, [10cosd(alpha), 0.0, 10sind(alpha)])
+        physical = copy(solve!(loop, body_aero).gamma_distribution)
+
+        gamma = copy(solve!(nonlin, body_aero, physical).gamma_distribution)
+        @test nonlin.sol.solver_status == FEASIBLE
+        residual = maximum(abs, unrelaxed_step(body_aero, gamma) .- gamma)
+        @test residual < nonlin.atol + nonlin.rtol * maximum(abs, gamma)
+
+        # This start runs off to a root far above the physical circulation.
+        sol = solve!(nonlin, body_aero, -300 .* physical)
+        @test maximum(abs, sol.gamma_distribution) > 30 * maximum(abs, physical)
+        @test !nonlin.lr.converged
+        @test sol.solver_status == INFEASIBLE
+        @test_throws "induced speed exceeds" solve!(nonlin, body_aero, -300 .* physical;
+            throw_on_fail=true)
+    end
+end
+
 @testset "finite_full sees a Dual's partials, not just its value" begin
     @test VortexStepMethod.finite_full(1.0)
     @test !VortexStepMethod.finite_full(NaN)
