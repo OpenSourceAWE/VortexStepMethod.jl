@@ -135,7 +135,7 @@ function separated_cl(panel::Panel{Tp}, alpha::Ta, delta) where {Tp, Ta}
     isempty(alphas) && return R(attached_cl(panel, alpha) / 2)
     alpha <= alphas[1] && return R(lift[1])
     alpha >= alphas[end] && return R(lift[end])
-    i = searchsortedlast(alphas, alpha)
+    i = min(searchsortedlast(alphas, alpha), length(alphas) - 1)  # NaN sorts last
     weight = (alpha - alphas[i]) / (alphas[i + 1] - alphas[i])
     return R(lift[i] + weight * (lift[i + 1] - lift[i]))
 end

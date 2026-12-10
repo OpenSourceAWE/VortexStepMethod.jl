@@ -69,6 +69,11 @@ wing_cl(sol) = sum(sol.cl_dist .* sol.panel_area_dist) / sum(sol.panel_area_dist
         end
     end
 
+    @testset "an undefined angle reads undefined lift and separation" begin
+        @test isnan(separated_cl(panel, NaN))
+        @test isnan(static_separation(panel, NaN))
+    end
+
     @testset "a rewritten polar is split again" begin
         rewritten = first(stall_wing()[1].panels)
         polar = stall_polar()
