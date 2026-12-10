@@ -134,6 +134,8 @@ The table keeps 10 cells per property, 2 023 kites in 0.9 MiB. The slider miss i
 | field | content |
 |---|---|
 | `source` | one line naming where the table comes from |
+| `yawConvention` | one line stating what `cnBeta` and `cnR` are and their signs |
+| `referencePoint` | `[x, y, z]` [m] in the frame of `sections`, the point the yaw moments are taken about and the yaw rate turns about: a quarter of the V3's centre chord behind the centre leading edge |
 | `alpha` | angles of attack [°] every polar is given at |
 | `parameters` | the design parameters in display order, each `{key, label, unit}`; angles in degrees |
 | `designs` | the sampled kites, see below |
@@ -149,4 +151,6 @@ Each design holds:
 | `properties.maxLiftToDrag` | maximum CL/CD |
 | `properties.cdZeroLift` | CD where CL crosses zero |
 | `cl`, `cd` | the polar at `alpha`; `null` where VSM did not converge |
+| `cnBeta` | yaw stability dCMz/dβ [1/rad] at `alpha` and zero sideslip; positive turns the kite back into the apparent wind; `null` where VSM did not converge |
+| `cnR` | yaw damping dCMz/dr̂ [-] at `alpha`, r̂ = r b / 2V with r the yaw rate about z, b the span and V the apparent wind speed; negative damps yaw; `null` where VSM did not converge |
 | `sections` | `[{le: [x, y, z], te: [x, y, z]}]` [m], from the left tip to the right tip; x downstream, y to the right tip, z up, the centre leading edge at the origin |
