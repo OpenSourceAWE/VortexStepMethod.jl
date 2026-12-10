@@ -1,52 +1,65 @@
 """
-    mutable struct Section{T}
+    mutable struct Section{T, A}
 
-Represents a wing section with leading edge, trailing edge, and aerodynamic properties.
+A wing section: its leading and trailing edge and its aerodynamic data, whose type `A`
+sets the section's [`AeroModel`](@ref) (see [`aero_model`](@ref)).
 
 # Fields
 - `LE_point::MVector{3, T}`: Leading edge point coordinates
 - `TE_point::MVector{3, T}`: Trailing edge point coordinates
-- `aero_model::AeroModel`: [`AeroModel`](@ref)
-- `aero_data::AeroData`: See: [`AeroData`](@ref)
+- `aero_data::A`: See: [`AeroData`](@ref)
 - `section_aero::Union{Nothing, SectionAero}`: optional surface aero table, see
   [`SectionAero`](@ref)
 """
-mutable struct Section{T}
+mutable struct Section{T, A <: AeroData}
     LE_point::MVector{3, T}
     TE_point::MVector{3, T}
-    aero_model::AeroModel
-    aero_data::AeroData
+    aero_data::A
     section_aero::Union{Nothing, SectionAero}
 end
 
-Section{T}(; LE_point=zeros(MVector{3, T}), TE_point=zeros(MVector{3, T}),
-           aero_model=INVISCID, aero_data=nothing, section_aero=nothing) where {T} =
-    Section{T}(LE_point, TE_point, aero_model, aero_data, section_aero)
-
-Section() = Section{Float64}()
-
 """
-    Section(LE_point, TE_point, aero_model)
+    Section(LE_point, TE_point, aero_model, aero_data=nothing, section_aero=nothing)
 
 Create a new wing section with the specified leading edge point, trailing edge point,
-and aerodynamic model.
+aerodynamic model and the [`AeroData`](@ref) of that model.
 
 # Arguments
 - `LE_point::PosVector`: Leading edge point coordinates
 - `TE_point::PosVector`: Trailing edge point coordinates
 - `aero_model::AeroModel`: Aerodynamic model type (e.g., INVISCID, POLAR_VECTORS)
-
-# Returns
-- `Section`: A new section with the specified parameters and no aerodynamic data
+- `aero_data`: the [`AeroData`](@ref) of `aero_model`
+- `section_aero`: optional surface aero table, see [`SectionAero`](@ref)
 """
-function Section(LE_point, TE_point, aero_model)
-    return Section{Float64}(MVector{3,Float64}(LE_point), MVector{3,Float64}(TE_point),
-                            aero_model, nothing, nothing)
+function Section(LE_point, TE_point, aero_model::AeroModel, aero_data::AeroData=nothing,
+        section_aero=nothing)
+    check_aero_data(aero_model, aero_data)
+    return Section{Float64, typeof(aero_data)}(MVector{3, Float64}(LE_point),
+        MVector{3, Float64}(TE_point), aero_data, section_aero)
 end
 
-function Section(LE_point, TE_point, aero_model, aero_data, section_aero=nothing)
-    return Section{Float64}(MVector{3,Float64}(LE_point), MVector{3,Float64}(TE_point),
-                            aero_model, aero_data, section_aero)
+Section() = Section(zeros(3), zeros(3), INVISCID)
+
+"""
+    aero_model(section::Section) -> AeroModel
+
+The [`AeroModel`](@ref) of `section`, set by the type of its aero data; also read as
+`section.aero_model`.
+"""
+aero_model(::Section{T, A}) where {T, A} = aero_model(A)
+
+Base.getproperty(section::Section, name::Symbol) =
+    name === :aero_model ? aero_model(section) : getfield(section, name)
+Base.propertynames(::Section) = (fieldnames(Section)..., :aero_model)
+
+"""
+    check_aero_data(aero_model, aero_data)
+
+Throw an `ArgumentError` unless `aero_data` is the [`AeroData`](@ref) of `aero_model`.
+"""
+function check_aero_data(aero_model::AeroModel, aero_data)
+    aero_data isa aero_data_type(aero_model) && return nothing
+    throw(ArgumentError("aero_data is not the form $aero_model takes; see AeroData."))
 end
 
 """
@@ -69,49 +82,28 @@ function normalize_span_order!(sections)
     return sections
 end
 
-function reinit!(section::Section, LE_point, TE_point, aero_model=nothing,
-                aero_data=nothing, section_aero=nothing)
+function reinit!(section::Section{T, A}, LE_point, TE_point,
+        aero_data::Union{Nothing, A}=nothing, section_aero=nothing) where {T, A}
     section.LE_point .= LE_point
     section.TE_point .= TE_point
-    (!isnothing(aero_model)) && (section.aero_model = aero_model)
-    if !isnothing(aero_data)
-        # NTuple is immutable, so we must assign directly
-        # For mutable types (Vector, Matrix), we can broadcast for efficiency
-        if aero_data isa NTuple || aero_data isa Tuple || isnothing(section.aero_data)
-            section.aero_data = aero_data
-        else
-            section.aero_data .= aero_data
-        end
-    end
-    (!isnothing(section_aero)) && (section.section_aero = section_aero)
-    nothing
+    isnothing(aero_data) || (section.aero_data = aero_data)
+    isnothing(section_aero) || (section.section_aero = section_aero)
+    return nothing
 end
 
-function reinit!(refined_section::Section{Tr}, section::Section) where {Tr}
-    reinit!(
-        refined_section,
-        section.LE_point,
-        section.TE_point,
-        section.aero_model,
-        section.aero_data,
-        section.section_aero,
-    )
+function reinit!(refined_section::Section{T, A}, section::Section{<:Any, A}) where {T, A}
+    reinit!(refined_section, section.LE_point, section.TE_point, section.aero_data,
+        section.section_aero)
 end
 
 """
-    copy_sections(sections) -> Vector{Section}
+    copy_section(section) -> Section
 
-Copy a vector of [`Section`](@ref)s into fresh objects with their own
-`LE_point`/`TE_point` storage; the read-only `aero_data`/`section_aero` tables are
-shared by reference.
+A section with its own copy of the `LE_point`/`TE_point` of `section`, sharing its
+read-only `aero_data`/`section_aero` tables by reference.
 """
-function copy_sections(sections::AbstractVector{Section{T}}) where {T}
-    copies = [Section{T}() for _ in sections]
-    for (dest, src) in zip(copies, sections)
-        reinit!(dest, src)
-    end
-    return copies
-end
+copy_section(section::Section{T, A}) where {T, A} = Section{T, A}(copy(section.LE_point),
+    copy(section.TE_point), section.aero_data, section.section_aero)
 
 """
     validate_section_aero(sections)
@@ -229,40 +221,24 @@ end
 
 
 """
-    Wing
+    Wing{P, T, A}
 
-Represents a wing composed of multiple sections with aerodynamic properties.
+Represents a wing of `P` panels composed of multiple sections, all carrying aero data of
+type `A` (see [`AeroData`](@ref)).
 
 # Core Fields (all wings)
 - `n_panels::Int16`: Number of panels in aerodynamic mesh
 - `n_unrefined_sections::Int16`: Number of unrefined sections (sections before mesh refinement)
 - `spanwise_distribution`::PanelDistribution: [`PanelDistribution`](@ref)
 - `spanwise_direction::MVec3`: Wing span direction vector
-- `sections::AbstractVector{<:Section}`: Vector of wing sections, see: [`Section`](@ref)
-- `refined_sections::AbstractVector{<:Section}`: Vector of refined wing sections, see: [`Section`](@ref)
+- `unrefined_sections::Vector{Section{T, A}}`: Vector of wing sections, see: [`Section`](@ref)
+- `refined_sections::Vector{Section{T, A}}`: Vector of refined wing sections
 - `remove_nan::Bool`: Wether to remove the NaNs from interpolations or not
 - `use_prior_polar::Bool`: Keep previously-initialized section/panel polar data when refining geometry updates
 - `crease_frac::Float64`: chordwise flap-hinge fraction (0–1) used when plotting the deflected plate
 
 # Deformation Fields (optional, for deformable wings)
-- `non_deformed_sections::AbstractVector{<:Section}`: Original undeformed sections
-- `theta_dist::Vector{Float64}`: Panel twist angle distribution
-- `delta_dist::Vector{Float64}`: Trailing edge deflection distribution
-
-# Physical Properties (optional, for OBJ-based wings)
-- `mass::Float64`: Total wing mass in kg (0.0 if not applicable)
-- `gamma_tip::Float64`: Angular extent from center to wing tip (0.0 if not applicable)
-- `inertia_tensor::Matrix{Float64}`: 3x3 inertia tensor (empty if not applicable)
-- `T_cad_body::MVec3`: Translation from CAD to body frame (zeros if not applicable)
-- `R_cad_body::MMat3`: Rotation from CAD to body frame (identity if not applicable)
-- `radius::Float64`: Wing curvature radius (0.0 if not applicable)
-- `le_interp::Union{Nothing, NTuple{3, Extrapolation}}`: Leading edge interpolation
-- `te_interp::Union{Nothing, NTuple{3, Extrapolation}}`: Trailing edge interpolation
-- `area_interp::Union{Nothing, Extrapolation}`: Area interpolation
-- `cache::Vector{PreallocationTools.LazyBufferCache{typeof(identity), typeof(identity)}}`: Preallocated buffers
-
-# Deformation Fields (optional, for deformable wings)
-- `non_deformed_sections::Vector{Section}`: Original undeformed sections
+- `non_deformed_sections::Vector{Section{T, A}}`: Original undeformed sections
 - `theta_dist::Vector{Float64}`: Panel twist angle distribution
 - `delta_dist::Vector{Float64}`: Trailing edge deflection distribution
 
@@ -279,14 +255,14 @@ Represents a wing composed of multiple sections with aerodynamic properties.
 - `cache::Vector{PreallocationTools.LazyBufferCache{typeof(identity), typeof(identity)}}`: Preallocated buffers
 
 """
-mutable struct Wing{P, T} <: AbstractWing{T}
+mutable struct Wing{P, T, A} <: AbstractWing{T}
     n_panels::Int16
     n_unrefined_sections::Int16
     spanwise_distribution::PanelDistribution
     panel_props::PanelProperties{P, T}
     spanwise_direction::MVector{3, T}
-    unrefined_sections::Vector{Section{T}}
-    refined_sections::Vector{Section{T}}
+    unrefined_sections::Vector{Section{T, A}}
+    refined_sections::Vector{Section{T, A}}
     remove_nan::Bool
     use_prior_polar::Bool
     billowing_percentage::Float64  # TE billow as percentage of arc length (0=flat)
@@ -303,7 +279,7 @@ mutable struct Wing{P, T} <: AbstractWing{T}
     refined_section_weight::Vector{T}        # Length: n_panels + 1
 
     # Deformation fields
-    non_deformed_sections::Vector{Section{T}}
+    non_deformed_sections::Vector{Section{T, A}}
     theta_dist::Vector{T}  # Length: n_panels (panel twist angles)
     delta_dist::Vector{T}  # Length: n_panels (panel TE deflection angles)
 
@@ -323,6 +299,7 @@ end
 
 """
     Wing(n_panels::Int;
+         aero_model::AeroModel=INVISCID,
          n_unrefined_sections=nothing,
          spanwise_distribution::PanelDistribution=LINEAR,
          spanwise_direction::PosVector=MVec3([0.0, 1.0, 0.0]),
@@ -330,11 +307,17 @@ end
          use_prior_polar::Bool=false,
          billowing_percentage::Float64=0.0)
 
+    Wing(Val(n_panels), Val(aero_model); kwargs...)
+
 Constructor for a [`Wing`](@ref) struct with default values that initializes the sections
-and refined sections as empty arrays. Creates a basic wing suitable for YAML-based construction.
+and refined sections as empty arrays, for sections of `aero_model` to be added with
+[`add_section!`](@ref). Creates a basic wing suitable for YAML-based construction. The
+`Val` form infers the wing's type where `n_panels` and `aero_model` are compile-time
+constants.
 
 # Parameters
 - `n_panels::Int`: Number of panels in aerodynamic mesh
+- `aero_model::AeroModel`: [`AeroModel`](@ref) of every section
 - `n_unrefined_sections::Int`: Number of unrefined sections (inferred from added sections for YAML wings)
 - `spanwise_distribution`::PanelDistribution = LINEAR: [`PanelDistribution`](@ref)
 - `spanwise_direction::MVec3` = MVec3([0.0, 1.0, 0.0]): Wing span direction vector
@@ -342,14 +325,18 @@ and refined sections as empty arrays. Creates a basic wing suitable for YAML-bas
 - `use_prior_polar::Bool`: Reuse prior refined/panel polar mapping during geometry-only updates
 - `billowing_percentage::Float64`: TE billow as percentage of arc length (0=flat)
 """
-function Wing(n_panels::Int;
-    n_unrefined_sections::Union{Nothing, Int}=nothing,
+Wing(n_panels::Int; aero_model::AeroModel=INVISCID, kwargs...) =
+    Wing(Val(n_panels), Val(aero_model); kwargs...)
+
+function Wing(::Val{n_panels}, ::Val{aero_model};
+        n_unrefined_sections::Union{Nothing, Int}=nothing,
         spanwise_distribution::PanelDistribution=LINEAR,
         spanwise_direction::PosVector=MVec3([0.0, 1.0, 0.0]),
         remove_nan::Bool=true,
         use_prior_polar::Bool=false,
         billowing_percentage=0.0,
-        crease_frac=0.75)
+        crease_frac=0.75) where {n_panels, aero_model}
+    A = aero_data_type(aero_model)
 
     # For YAML wings, n_unrefined_sections will be set when sections are added
     # Set to 0 as placeholder for now
@@ -360,16 +347,16 @@ function Wing(n_panels::Int;
     spanwise_direction_m::MVector{3, Float64} = MVector{3, Float64}(spanwise_direction)
 
     # Initialize with default/empty values for optional fields
-    Wing{n_panels, Float64}(
+    Wing{n_panels, Float64, A}(
         Int16(n_panels), n_unrefined_sections_value, spanwise_distribution, panel_props, spanwise_direction_m,
-        Section{Float64}[], Section{Float64}[], remove_nan, use_prior_polar, Float64(billowing_percentage),
+        Section{Float64, A}[], Section{Float64, A}[], remove_nan, use_prior_polar, Float64(billowing_percentage),
         Float64(crease_frac),
         # Grouping
         Int16[],
         # Refined-section interpolation cache
         Int16[], Float64[],
         # Deformation fields
-        Section{Float64}[], zeros(max(0, n_panels)), zeros(max(0, n_panels)),
+        Section{Float64, A}[], zeros(max(0, n_panels)), zeros(max(0, n_panels)),
         # Physical properties (defaults for non-OBJ wings)
         0.0, 0.0, zeros(0, 0), zeros(MVec3), MMat3(I),
         0.0, nothing, nothing, nothing,
@@ -662,60 +649,32 @@ function _apply_refined_section_thetas!(wing::Wing{P, T}, section_thetas) where 
     return nothing
 end
 
-
 """
-    remove_vector_nans(aero_data)
+    remove_nans(aero_data) -> aero_data
 
-Remove the indices from aero_data where a NaN is found.
+`aero_data` without NaNs: polar vectors drop the angles where one is found, polar matrices
+interpolate over them in place, and other data is returned as it is.
 """
-function remove_vector_nans(aero_data::NTuple{4,AbstractVector})
+remove_nans(aero_data) = aero_data
+
+function remove_nans(aero_data::PolarVectorData)
     alpha_range, cl_vector, cd_vector, cm_vector = aero_data
-    alpha_range = collect(alpha_range)
-    nan_indices = Set{Int}()
-    for vec in (cl_vector, cd_vector, cm_vector)
-        union!(nan_indices, findall(isnan, vec))
-    end
-    if isempty(nan_indices)
-        return aero_data
-    end
-    # Convert to sorted array for consistent removal
-    nan_indices = sort(collect(nan_indices))
-    # Create mask for valid indices
-    valid_mask = trues(length(alpha_range))
-    valid_mask[nan_indices] .= false
-    # Remove NaN values from all vectors
-    clean_alpha = alpha_range[valid_mask]
-    clean_cl = cl_vector[valid_mask]
-    clean_cd = cd_vector[valid_mask]
-    clean_cm = cm_vector[valid_mask]
-    @info "Removed $(length(nan_indices)) indices containing NaNs from aero_data."
-    return (clean_alpha, clean_cl, clean_cd, clean_cm)
+    valid = .!(isnan.(cl_vector) .| isnan.(cd_vector) .| isnan.(cm_vector))
+    all(valid) && return aero_data
+    @info "Removed $(count(!, valid)) indices containing NaNs from aero_data."
+    return (alpha_range[valid], cl_vector[valid], cd_vector[valid], cm_vector[valid])
 end
 
-@inline remove_vector_nans(::Nothing) = nothing
-@inline remove_vector_nans(::Tuple{Float64, Float64}) =
-    throw(ArgumentError("POLAR_VECTORS requires aero_data = (alpha, cl, cd, cm) vectors."))
-@inline remove_vector_nans(::Tuple{AbstractVector, AbstractVector, AbstractMatrix, AbstractMatrix, AbstractMatrix}) =
-    throw(ArgumentError("POLAR_VECTORS requires aero_data = (alpha, cl, cd, cm) vectors."))
-
-function interpolate_polar_matrix_nans!(
-    aero_data::Tuple{AbstractVector, AbstractVector, AbstractMatrix, AbstractMatrix, AbstractMatrix}
-)
-    interpolate_matrix_nans!.(aero_data[3:5])
-    return nothing
+function remove_nans(aero_data::PolarMatrixData)
+    foreach(interpolate_matrix_nans!, aero_data[3:5])
+    return aero_data
 end
-
-@inline interpolate_polar_matrix_nans!(::Nothing) = nothing
-@inline interpolate_polar_matrix_nans!(::Tuple{Float64, Float64}) =
-    throw(ArgumentError("POLAR_MATRICES requires aero_data = (alpha, delta, cl, cd, cm)."))
-@inline interpolate_polar_matrix_nans!(::NTuple{4,AbstractVector}) =
-    throw(ArgumentError("POLAR_MATRICES requires aero_data = (alpha, delta, cl, cd, cm)."))
 
 """
     add_section!(wing::Wing, LE_point::PosVector, TE_point::PosVector,
                  aero_model, aero_data::AeroData=nothing, section_aero=nothing)
 
-Add a new section to the wing.
+Add a new section to the wing. `aero_model` must be the one the wing was built for.
 
 # Arguments:
 - wing::Wing: The [`Wing`](@ref) to which a section shall be added
@@ -726,16 +685,16 @@ Add a new section to the wing.
 - `section_aero`::Union{Nothing, SectionAero}: optional surface aero table, see
   [`SectionAero`](@ref)
 """
-function add_section!(wing::Wing{P, T}, LE_point, TE_point, aero_model::AeroModel,
+function add_section!(wing::Wing{P, T, A}, LE_point, TE_point, aero_model::AeroModel,
                      aero_data::AeroData=nothing,
-                     section_aero::Union{Nothing, SectionAero}=nothing) where {P, T}
-    if aero_model == POLAR_VECTORS && wing.remove_nan
-        aero_data = remove_vector_nans(aero_data)
-    elseif aero_model == POLAR_MATRICES && wing.remove_nan
-        interpolate_polar_matrix_nans!(aero_data)
-    end
-    push!(wing.unrefined_sections, Section{T}(MVector{3,T}(LE_point),
-        MVector{3,T}(TE_point), aero_model, aero_data, section_aero))
+                     section_aero::Union{Nothing, SectionAero}=nothing) where {P, T, A}
+    check_aero_data(aero_model, aero_data)
+    A <: aero_data_type(aero_model) || throw(ArgumentError("This wing holds " *
+        "$(VortexStepMethod.aero_model(A)) sections; build it with " *
+        "Wing(n_panels; aero_model=$aero_model) for $aero_model sections."))
+    clean_data::A = wing.remove_nan ? remove_nans(aero_data) : aero_data
+    push!(wing.unrefined_sections, Section{T, A}(MVector{3,T}(LE_point),
+        MVector{3,T}(TE_point), clean_data, section_aero))
     wing.n_unrefined_sections = Int16(length(wing.unrefined_sections))
     return nothing
 end
@@ -773,10 +732,7 @@ function update_non_deformed_sections!(wing::AbstractWing{T}) where {T}
     # Populate or update non_deformed_sections
     if isempty(wing.non_deformed_sections)
         # Initial setup
-        wing.non_deformed_sections = [Section{T}() for _ in 1:n_sections]
-        for i in 1:n_sections
-            reinit!(wing.non_deformed_sections[i], wing.refined_sections[i])
-        end
+        wing.non_deformed_sections = copy_section.(wing.refined_sections)
     elseif length(wing.non_deformed_sections) != n_sections
         # Size mismatch - error
         throw(ArgumentError(
@@ -793,16 +749,8 @@ function update_non_deformed_sections!(wing::AbstractWing{T}) where {T}
     return nothing
 end
 
-@inline function _has_initialized_section_aero_data(section::Section)
-    section.aero_model == INVISCID && return true
-    return !isnothing(section.aero_data)
-end
-
-@inline function _can_reuse_prior_refined_polar_data(wing::AbstractWing, n_sections::Int)
-    wing.use_prior_polar || return false
-    length(wing.refined_sections) == n_sections || return false
-    return all(_has_initialized_section_aero_data, wing.refined_sections)
-end
+@inline _can_reuse_prior_refined_polar_data(wing::AbstractWing, n_sections::Int) =
+    wing.use_prior_polar && length(wing.refined_sections) == n_sections
 
 """
     can_reuse_prior_refined_surface_tables(wing) -> Bool
@@ -835,13 +783,12 @@ function copy_sections_to_refined!(
             "Increase n_panels."
     end
     if length(wing.refined_sections) == 0
-        wing.refined_sections = copy_sections(wing.unrefined_sections)
+        wing.refined_sections = copy_section.(wing.unrefined_sections)
     else
         for (refined, unrefined) in zip(
                 wing.refined_sections, wing.unrefined_sections)
             if reuse_aero_data
-                reinit!(refined, unrefined.LE_point,
-                    unrefined.TE_point, unrefined.aero_model)
+                reinit!(refined, unrefined.LE_point, unrefined.TE_point)
             else
                 reinit!(refined, unrefined)
             end
@@ -935,7 +882,8 @@ function refine!(wing::AbstractWing{T}; recompute_mapping=true, sort_sections=tr
             update_non_deformed_sections!(wing)
             return nothing
         else
-            wing.refined_sections = Section{T}[Section{T}() for _ in 1:wing.n_panels+1]
+            wing.refined_sections = [copy_section(first(wing.unrefined_sections))
+                for _ in 1:wing.n_panels+1]
         end
     end
 
@@ -957,11 +905,9 @@ function refine!(wing::AbstractWing{T}; recompute_mapping=true, sort_sections=tr
     if n_sections == 2
         s1 = wing.unrefined_sections[1]
         s2 = wing.unrefined_sections[end]
-        reinit!(wing.refined_sections[1],
-            s1.LE_point, s1.TE_point, s1.aero_model,
+        reinit!(wing.refined_sections[1], s1.LE_point, s1.TE_point,
             reuse_aero_data ? nothing : s1.aero_data)
-        reinit!(wing.refined_sections[2],
-            s2.LE_point, s2.TE_point, s2.aero_model,
+        reinit!(wing.refined_sections[2], s2.LE_point, s2.TE_point,
             reuse_aero_data ? nothing : s2.aero_data)
         if recompute_mapping
             compute_refined_panel_mapping!(wing)
@@ -1201,14 +1147,9 @@ function interpolate_section_aero_to_refined!(wing::AbstractWing)
     for i in eachindex(wing.refined_sections)
         left = Int(wing.refined_section_left_idx[i])
         weight = Float64(wing.refined_section_weight[i])
-        aero_l = unref[left].section_aero
-        aero_r = unref[left + 1].section_aero
-        (isnothing(aero_l) || isnothing(aero_r)) && continue
-        blend(a, b) = weight .* a .+ (1 - weight) .* b
-        wing.refined_sections[i].section_aero = SectionAero(
-            aero_l.alpha_range, aero_l.delta_range,
-            blend(aero_l.x, aero_r.x), blend(aero_l.y, aero_r.y),
-            blend(aero_l.cp, aero_r.cp), blend(aero_l.cf, aero_r.cf))
+        blended = blend_section_aero(unref[left].section_aero,
+            unref[left + 1].section_aero, weight)
+        isnothing(blended) || (wing.refined_sections[i].section_aero = blended)
     end
     return nothing
 end
@@ -1216,112 +1157,52 @@ end
 
 """
     calculate_new_aero_data(sections, section_index, left_weight, right_weight)
+    calculate_new_aero_data(left_data, right_data, left_weight, right_weight)
 
-Interpolate aerodynamic input between two adjacent sections (zero-copy variant).
+Aero data between two adjacent sections, `sections[section_index]` and the next, or between
+their [`AeroData`](@ref): coefficients weighted by `left_weight` and `right_weight`, on the
+angles of the left section.
 """
-function calculate_new_aero_data(
-    sections::AbstractVector{<:Section},
-    section_index::Int,
-    left_weight::Float64,
-    right_weight::Float64
-)
-    s_l = sections[section_index]
-    s_r = sections[section_index + 1]
-    aero_model = (s_l.aero_model, s_r.aero_model)
-    aero_data = (s_l.aero_data, s_r.aero_data)
-    return calculate_new_aero_data(
-        aero_model, aero_data,
-        1, left_weight, right_weight)
+calculate_new_aero_data(sections::AbstractVector{<:Section}, section_index::Int,
+        left_weight::Float64, right_weight::Float64) =
+    calculate_new_aero_data(sections[section_index].aero_data,
+        sections[section_index + 1].aero_data, left_weight, right_weight)
+
+calculate_new_aero_data(::Nothing, ::Nothing, left_weight, right_weight) = nothing
+
+function calculate_new_aero_data(left::PolyData, right::PolyData, left_weight,
+        right_weight)
+    return (left[1] .* left_weight .+ right[1] .* right_weight,
+        left[2] .* left_weight .+ right[2] .* right_weight,
+        left[3] .* left_weight .+ right[3] .* right_weight)
+end
+
+function calculate_new_aero_data(left::PolarVectorData, right::PolarVectorData,
+        left_weight, right_weight)
+    check_same_steps(left[1], right[1], "Alpha")
+    return (left[1], left[2] .* left_weight .+ right[2] .* right_weight,
+        left[3] .* left_weight .+ right[3] .* right_weight,
+        left[4] .* left_weight .+ right[4] .* right_weight)
+end
+
+function calculate_new_aero_data(left::PolarMatrixData, right::PolarMatrixData,
+        left_weight, right_weight)
+    check_same_steps(left[1], right[1], "Alpha")
+    check_same_steps(left[2], right[2], "Delta")
+    return (left[1], left[2], left[3] .* left_weight .+ right[3] .* right_weight,
+        left[4] .* left_weight .+ right[4] .* right_weight,
+        left[5] .* left_weight .+ right[5] .* right_weight)
 end
 
 """
-    calculate_new_aero_data(aero_model, aero_data, section_index,
-                            left_weight, right_weight)
+    check_same_steps(left, right, name)
 
-Interpolate aerodynamic input between two sections.
+Throw an `ArgumentError` unless the angles `left` and `right` have the same steps.
 """
-function calculate_new_aero_data(aero_model,
-                                aero_data,
-                                section_index::Int,
-                                left_weight::Float64,
-                                right_weight::Float64)
-    
-    model_type = aero_model[section_index]
-    model_type_2 = aero_model[section_index+1]
-    if !(model_type isa AeroModel) || !(model_type_2 isa AeroModel)
-        throw(ArgumentError("Unsupported aero model type"))
-    end
-    if !isequal(model_type, model_type_2)
-        throw(ArgumentError("Different aero models over the span are not supported"))
-    end
-    
-    if isequal(model_type, INVISCID)
-        return nothing
-        
-    elseif isequal(model_type, POLAR_VECTORS)
-        polar_left = aero_data[section_index]
-        polar_right = aero_data[section_index + 1]
-        (polar_left isa Tuple{Vector{Float64}, Vector{Float64}, Vector{Float64}, Vector{Float64}}) ||
-            throw(ArgumentError("Provide polar vector data in the correct format."))
-        (polar_right isa Tuple{Vector{Float64}, Vector{Float64}, Vector{Float64}, Vector{Float64}}) ||
-            throw(ArgumentError("Provide polar vector data in the correct format."))
-        
-        alpha_left, CL_left, CD_left, CM_left = polar_left
-        alpha_right, CL_right, CD_right, CM_right = polar_right
-
-        (
-            length(alpha_left) == length(alpha_right) &&
-            all(isapprox.(diff(alpha_left), diff(alpha_right)))
-        ) || throw(ArgumentError("Alpha steps must be identical."))
-        
-        # Weighted interpolation
-        CL_data = CL_left .* left_weight .+ CL_right .* right_weight
-        CD_data = CD_left .* left_weight .+ CD_right .* right_weight
-        CM_data = CM_left .* left_weight .+ CM_right .* right_weight
-        
-        return (alpha_left, CL_data, CD_data, CM_data)
-            
-    elseif isequal(model_type, POLAR_MATRICES)
-        polar_left = aero_data[section_index]
-        polar_right = aero_data[section_index + 1]
-        (polar_left isa Tuple{Vector{Float64}, Vector{Float64}, Matrix{Float64}, Matrix{Float64}, Matrix{Float64}}) ||
-            throw(ArgumentError("Provide polar matrix data in the correct format."))
-        (polar_right isa Tuple{Vector{Float64}, Vector{Float64}, Matrix{Float64}, Matrix{Float64}, Matrix{Float64}}) ||
-            throw(ArgumentError("Provide polar matrix data in the correct format."))
-
-        alpha_left, delta_left, CL_left, CD_left, CM_left = polar_left
-        alpha_right, delta_right, CL_right, CD_right, CM_right = polar_right
-        
-        (
-            length(alpha_left) == length(alpha_right) &&
-            all(isapprox.(diff(alpha_left), diff(alpha_right)))
-        ) || throw(ArgumentError("Alpha steps must be identical."))
-        (
-            length(delta_left) == length(delta_right) &&
-            all(isapprox.(diff(delta_left), diff(delta_right)))
-        ) || throw(ArgumentError("Delta steps must be identical."))
-
-        # Weighted interpolation
-        CL_data = CL_left .* left_weight .+ CL_right .* right_weight
-        CD_data = CD_left .* left_weight .+ CD_right .* right_weight
-        CM_data = CM_left .* left_weight .+ CM_right .* right_weight
-        
-        return (alpha_left, delta_left, CL_data, CD_data, CM_data)
-
-    elseif isequal(model_type, POLY)
-        data_left = aero_data[section_index]
-        data_right = aero_data[section_index + 1]
-        (data_left isa NTuple{3, Vector{Float64}} &&
-         data_right isa NTuple{3, Vector{Float64}}) ||
-            throw(ArgumentError("POLY requires aero_data = (cl_coeffs, cd_coeffs, cm_coeffs)."))
-        return (
-            data_left[1] .* left_weight .+ data_right[1] .* right_weight,
-            data_left[2] .* left_weight .+ data_right[2] .* right_weight,
-            data_left[3] .* left_weight .+ data_right[3] .* right_weight,
-        )
-    else
-        throw(ArgumentError("Unsupported aero model: $(model_type)"))
-    end
+function check_same_steps(left, right, name)
+    length(left) == length(right) && all(isapprox.(diff(left), diff(right))) ||
+        throw(ArgumentError("$name steps must be identical."))
+    return nothing
 end
 
 """
@@ -1443,8 +1324,7 @@ function refine_mesh_for_linear_cosine_distribution!(
             calculate_new_aero_data(sections, si, wl, wr)
 
         if endpoints || (i != 1 && i != n_sections)
-            reinit!(wing.refined_sections[idx],
-                new_le, new_te, s_l.aero_model, new_data)
+            reinit!(wing.refined_sections[idx], new_le, new_te, new_data)
             idx += 1
         end
     end
@@ -1494,7 +1374,7 @@ function refine_mesh_by_splitting_provided_sections!(
     sections = wing.unrefined_sections
 
     # Pre-allocate a 2-element section buffer for pair refinement
-    section_pair = Section{T}[Section{T}(), Section{T}()]
+    section_pair = [copy_section(sections[1]), copy_section(sections[1])]
 
     # Process each section pair
     idx = 1
@@ -1502,9 +1382,7 @@ function refine_mesh_by_splitting_provided_sections!(
         # Add left section of pair
         if reuse_aero_data
             left = sections[li]
-            reinit!(wing.refined_sections[idx],
-                left.LE_point, left.TE_point,
-                left.aero_model)
+            reinit!(wing.refined_sections[idx], left.LE_point, left.TE_point)
         else
             reinit!(wing.refined_sections[idx], sections[li])
         end
@@ -1547,8 +1425,7 @@ function refine_mesh_by_splitting_provided_sections!(
     if reuse_aero_data
         last_section = sections[end]
         reinit!(wing.refined_sections[idx],
-            last_section.LE_point, last_section.TE_point,
-            last_section.aero_model)
+            last_section.LE_point, last_section.TE_point)
     else
         reinit!(wing.refined_sections[idx], sections[end])
     end

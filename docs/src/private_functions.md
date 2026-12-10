@@ -84,8 +84,14 @@ cross3!
 ### Panels, filaments and geometry updates
 ```@docs
 update_panel_properties!
-build_interps
-panel_interp_types
+n_panels
+new_body_aerodynamics
+panel_type
+polar_interps
+blend_section_aero
+init_poly_coeffs!
+with_extrapolations
+panel_extrapolations
 reinit!(wing::AbstractWing)
 reinit!(panel::Panel, section_1::Section, section_2::Section, aero_center, control_point, bound_point_1, bound_point_2, x_airf, y_airf, z_airf, delta, vec)
 rotated_te
@@ -102,7 +108,7 @@ compute_refined_panel_mapping!
 section_centre_dist2
 section_span_position
 compute_refined_section_interpolation!
-copy_sections
+copy_section
 copy_sections_to_refined!
 _apply_refined_section_thetas!
 _panel_thetas_to_section_thetas!
@@ -121,14 +127,17 @@ update_non_deformed_sections!
 
 ### Aerodynamic data and Cp
 ```@docs
+aero_model
+aero_data_type
+check_aero_data
 calculate_new_aero_data
+check_same_steps
 set_polar!
 refresh_polar!
 polar_column!
 polar_model
 reads_from
 same_knots
-polar_knots
 window_alpha
 assemble_polar_matrix
 load_polar_data
@@ -143,12 +152,13 @@ csv_fields
 convert_node_table
 delta_suffix
 interpolate_matrix_nans!
-remove_vector_nans
+remove_nans
 generate_polar_data
 extract_literature_polar_data
 parse_literature_column
 interpolate_section_aero_to_refined!
 validate_section_aero
+interpolated_section_aero
 ```
 
 ### Examples

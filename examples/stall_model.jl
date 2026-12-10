@@ -35,7 +35,7 @@ df = CSV.read(csv_file_path, DataFrame)
 
 # Create wing geometry
 # n_unrefined_sections will be automatically set to the number of ribs (18 sections)
-CAD_wing = Wing(n_panels; spanwise_distribution)
+CAD_wing = Wing(n_panels; spanwise_distribution, aero_model=LEI_AIRFOIL_BREUKELS)
 for row in eachrow(df)
     LE = [row.LE_x, row.LE_y, row.LE_z]
     TE = [row.TE_x, row.TE_y, row.TE_z]

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- BREAKING: a `Wing` holds sections of one `AeroModel`, chosen when it is built: `Wing(n_panels; aero_model=POLAR_VECTORS)`. `add_section!` with a model other than the wing's throws an `ArgumentError`; `Wing(n_panels)` still builds an `INVISCID` wing. `Section` and `Wing` carry the type of their aero data as a type parameter, and `section.aero_model` is read from it. A wing built from arrays is now statically typed from `add_section!` through `refine!` to `BodyAerodynamics`, so it compiles under `juliac --trim`.
+
 ### Fixed
 
 - `linearize(...; backend=nothing)` loads FiniteDiff itself; it used to work only because another dependency had loaded it.

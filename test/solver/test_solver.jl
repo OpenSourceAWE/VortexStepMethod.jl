@@ -224,7 +224,7 @@ stall, which is what the artificial-viscosity path keys on. The planar rectangul
 planform keeps the stall behaviour predictable across the span, unlike a drooped kite.
 """
 function flat_plate_wing(; n_panels=20, span=20.0, chord=1.0)
-    wing = Wing(n_panels; spanwise_distribution=LINEAR)
+    wing = Wing(n_panels; spanwise_distribution=LINEAR, aero_model=LEI_AIRFOIL_BREUKELS)
     coeffs = lei_poly_coeffs(0.1, 0.0)
     add_section!(wing, [0.0,  span/2, 0.0], [chord,  span/2, 0.0],
                  LEI_AIRFOIL_BREUKELS, coeffs)
@@ -378,7 +378,7 @@ end
 
 @testset "alpha is the crossflow angle on a swept, tapered wing" begin
     polar = (deg2rad.([-20.0, 0.0, 20.0]), [-1.8, 0.2, 2.2], fill(0.02, 3), fill(-0.05, 3))
-    wing = Wing(8; spanwise_distribution=LINEAR)
+    wing = Wing(8; spanwise_distribution=LINEAR, aero_model=POLAR_VECTORS)
     add_section!(wing, [1.5, 4.0, 0.3], [2.2, 4.0, 0.1], POLAR_VECTORS, polar)
     add_section!(wing, [0.0, 0.0, 0.0], [2.0, 0.0, 0.0], POLAR_VECTORS, polar)
     add_section!(wing, [1.5, -4.0, 0.3], [2.2, -4.0, 0.1], POLAR_VECTORS, polar)

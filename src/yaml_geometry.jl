@@ -212,17 +212,8 @@ function Wing(
         end
     end
     
-    # n_unrefined_sections is set automatically as sections are added
-    wing = Wing(n_panels;
-        spanwise_distribution=spanwise_distribution,
-        spanwise_direction=MVec3(spanwise_direction),
-        remove_nan=remove_nan,
-        use_prior_polar=use_prior_polar,
-        billowing_percentage=Float64(billowing_percentage),
-        crease_frac=Float64(crease_frac)
-    )
-
-    # Parse sections and populate wing
+    # Parse sections; the wing is built for the aero model of its first one
+    parsed_sections = []
     for section in sections
         # Get coordinates directly from struct fields
         le_coord = [section.LE_x, section.LE_y, section.LE_z]
@@ -255,7 +246,22 @@ function Wing(
 
         prn && println("Section airfoil_id $(section.airfoil_id): Using $aero_model model")
 
-        add_section!(wing, le_coord, te_coord, aero_model, aero_data, section_aero)
+        push!(parsed_sections, (le_coord, te_coord, aero_model, aero_data, section_aero))
+    end
+
+    # n_unrefined_sections is set automatically as sections are added
+    wing = Wing(n_panels;
+        aero_model=parsed_sections[1][3],
+        spanwise_distribution=spanwise_distribution,
+        spanwise_direction=MVec3(spanwise_direction),
+        remove_nan=remove_nan,
+        use_prior_polar=use_prior_polar,
+        billowing_percentage=Float64(billowing_percentage),
+        crease_frac=Float64(crease_frac)
+    )
+
+    for parsed_section in parsed_sections
+        add_section!(wing, parsed_section...)
     end
 
     refine!(wing; sort_sections)

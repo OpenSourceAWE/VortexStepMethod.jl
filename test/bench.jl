@@ -128,7 +128,7 @@ using LinearAlgebra
 
         for model in models
             for (aero_model, aero_data) in [(INVISCID, nothing), (POLAR_VECTORS, (alphas, cls, cds, cms))]
-                wing = Wing(n_panels, spanwise_distribution=LINEAR)
+                wing = Wing(n_panels; spanwise_distribution=LINEAR, aero_model)
                 add_section!(wing, 
                     [0.0, span/2, 0.0],    # Left tip LE 
                     [chord, span/2, 0.0],  # Left tip TE

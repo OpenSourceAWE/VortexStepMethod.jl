@@ -1113,26 +1113,25 @@ function gamma_loop!(
     end
 end
 
-function _section_with_eltype(section::Section, ::Type{TD}) where TD
-    return Section{TD}(
+function _section_with_eltype(section::Section{<:Any, A}, ::Type{TD}) where {A, TD}
+    return Section{TD, A}(
         MVector{3, TD}(section.LE_point),
         MVector{3, TD}(section.TE_point),
-        section.aero_model,
         section.aero_data,
         section.section_aero,
     )
 end
 
-function _wing_with_eltype(wing::Wing{P, Float64}, ::Type{TD}) where {P, TD}
-    return Wing{P, TD}(
+function _wing_with_eltype(wing::Wing{P, Float64, A}, ::Type{TD}) where {P, A, TD}
+    return Wing{P, TD, A}(
         wing.n_panels,
         wing.n_unrefined_sections,
         wing.spanwise_distribution,
         PanelProperties{P, TD}(),
         MVector{3, TD}(wing.spanwise_direction),
-        Section{TD}[_section_with_eltype(section, TD)
+        Section{TD, A}[_section_with_eltype(section, TD)
                     for section in wing.unrefined_sections],
-        Section{TD}[_section_with_eltype(section, TD)
+        Section{TD, A}[_section_with_eltype(section, TD)
                     for section in wing.refined_sections],
         wing.remove_nan,
         wing.use_prior_polar,
@@ -1141,7 +1140,7 @@ function _wing_with_eltype(wing::Wing{P, Float64}, ::Type{TD}) where {P, TD}
         copy(wing.refined_panel_mapping),
         copy(wing.refined_section_left_idx),
         Vector{TD}(wing.refined_section_weight),
-        Section{TD}[_section_with_eltype(section, TD)
+        Section{TD, A}[_section_with_eltype(section, TD)
                     for section in wing.non_deformed_sections],
         Vector{TD}(wing.theta_dist),
         Vector{TD}(wing.delta_dist),
