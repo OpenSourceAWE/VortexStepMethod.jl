@@ -56,8 +56,11 @@
   circulation and the viscosity settle: none of 2214 solves of an aspect ratio 4 flat plate
   with a tabulated polar (3 to 20 panels, 10° to 30°, cold and swept up and down) fail,
   against 313 with v6.3.0's viscosity. Past stall a solve can reach a
-  different solution than before. `POLY` polars, whose lift jumps at ±20°, still fail there
-  (#453).
+  different solution than before.
+- `POLY` polars blend linearly from the polynomial into the flat-plate formula
+  between 20° and 21°, where they jumped at 20°, and below -20° the flat plate gives
+  negative lift and positive drag. With the artificial viscosity on, none of the 2214 flat-plate
+  solves above fail with a `POLY` polar, against 296 (#453).
 
 ## VortexStepMethod v6.3.1 2026-12-10
 
