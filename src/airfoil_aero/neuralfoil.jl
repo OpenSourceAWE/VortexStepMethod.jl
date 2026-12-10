@@ -13,8 +13,10 @@ using NPZ
 # Path to NeuralFoil weights (relative to this package)
 const NEURALFOIL_WEIGHTS_DIR = joinpath(@__DIR__, "data")
 
-# Global cache for loaded weights
+# Global cache for loaded weights; every read and write of it holds _NN_CACHE_LOCK,
+# since polars may be built from several tasks at once
 const _NN_CACHE = Dict{String, Any}()
+const _NN_CACHE_LOCK = ReentrantLock()
 
 """
     NeuralFoilModel
@@ -67,12 +69,16 @@ Load NeuralFoil neural network weights from .npz files.
 - `NeuralFoilModel`: Loaded model ready for evaluation
 """
 function load_neuralfoil_model(model_size::String="xlarge"; weights_dir=nothing)
-    # Check cache
+    # Check cache; the lookup and the load are one step under the lock, so tasks asking
+    # at the same time get the same model and none reads the Dict while another writes it
     cache_key = "$(model_size)_$(weights_dir)"
-    if haskey(_NN_CACHE, cache_key)
-        return _NN_CACHE[cache_key]
+    return lock(_NN_CACHE_LOCK) do
+        get!(() -> read_neuralfoil_model(model_size, weights_dir), _NN_CACHE, cache_key)
     end
+end
 
+# Read one model's weights from disk, uncached; load_neuralfoil_model caches the result
+function read_neuralfoil_model(model_size, weights_dir)
     if weights_dir === nothing
         weights_dir = NEURALFOIL_WEIGHTS_DIR
     end
@@ -117,7 +123,6 @@ function load_neuralfoil_model(model_size::String="xlarge"; weights_dir=nothing)
     model = NeuralFoilModel(weights, biases, layer_indices, mean_inputs,
                            inv_cov_inputs, length(mean_inputs))
 
-    _NN_CACHE[cache_key] = model
     return model
 end
 

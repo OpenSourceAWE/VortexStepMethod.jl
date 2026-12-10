@@ -352,7 +352,7 @@ roughness(v) = sum(abs, @views v[1:end-2] .- 2 .* v[2:end-1] .+ v[3:end])
     @test (@allocated viscosity!(gamma_alloc, attached)) == 0
 end
 
-@testset "solve! artificial viscosity: attached no-op and allocation-free, post-stall finite" begin
+@testset "solve! viscosity: attached no-op, allocation-free; post-stall finite" begin
     body_aero = BodyAerodynamics([poststall_wing])
     solver_off = Solver(poststall_wing.n_panels, poststall_wing.n_unrefined_sections;
         solver_type=LOOP, aerodynamic_model_type=VSM, is_with_artificial_viscosity=false)
@@ -413,6 +413,36 @@ end
         @test sol.solver_status == FEASIBLE
         gamma = copy(sol.gamma_distribution)
     end
+end
+
+@testset "solve! starts from the circulation it is handed" begin
+    body_aero = BodyAerodynamics([poststall_wing])
+    set_va!(body_aero, [10.0 * cosd(18), 0.0, 10.0 * sind(18)])
+    n_panels, n_sections = poststall_wing.n_panels, poststall_wing.n_unrefined_sections
+    cold = Solver(n_panels, n_sections; is_with_artificial_viscosity=false,
+        use_gamma_prev=false)
+
+    # Past stall the plain loop has two answers: a sawtooth from zero, a smooth one
+    # from a uniform start.
+    sawtooth = copy(solve!(cold, body_aero, zeros(n_panels)).gamma_distribution)
+    uniform = fill(maximum(sawtooth), n_panels)
+    smooth = copy(solve!(cold, body_aero, uniform).gamma_distribution)
+    @test maximum(abs, smooth .- sawtooth) > 1
+
+    # Handed a converged answer, the solve stays on it within two iterations.
+    short = Solver(n_panels, n_sections; is_with_artificial_viscosity=false,
+        use_gamma_prev=false, max_iterations=2)
+    for answer in (sawtooth, smooth)
+        sol = solve!(short, body_aero, answer)
+        @test sol.solver_status == FEASIBLE
+        @test isapprox(sol.gamma_distribution, answer; rtol=1e-4)
+    end
+
+    # Handed nothing, use_gamma_prev decides between the last answer and a cold start.
+    @test isapprox(solve!(cold, body_aero).gamma_distribution, sawtooth; rtol=1e-4)
+    warm = Solver(n_panels, n_sections; is_with_artificial_viscosity=false)
+    solve!(warm, body_aero, smooth)
+    @test isapprox(solve!(warm, body_aero).gamma_distribution, smooth; rtol=1e-4)
 end
 
 @testset "solve! reports a solve that missed the tolerances" begin
