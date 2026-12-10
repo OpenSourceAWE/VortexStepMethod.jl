@@ -919,8 +919,9 @@ Main iteration loop for calculating circulation distribution.
 
 Both solvers converge on the fixed-point residual `F(gamma) - gamma`, measured
 relative to the largest circulation: the LOOP solver takes under-relaxed steps
-towards `F(gamma)`, the NONLIN solver a Newton step with a finite-difference
-Jacobian, backtracked until it reduces the residual. A root counts as converged only
+towards `F(gamma)`, the NONLIN solver Newton steps with a finite-difference Jacobian,
+each backtracked until it reduces the residual, and it stops once both the full Newton
+step and the residual it leaves are within tolerance. A root counts as converged only
 where it is physical, see [`accept_root!`](@ref).
 
 When `solver.is_with_artificial_viscosity` is set, the LOOP solver replaces the
@@ -1014,6 +1015,7 @@ function gamma_loop!(
             info == 0 || break
             residual_norm = maximum(abs, residual)
             LinearAlgebra.LAPACK.getrs!('N', jac, ipiv, residual)
+            max_step = maximum(abs, residual)
 
             # Past stall the full Newton step overshoots into a cycle, so take the
             # largest of 1, 1/2 ... 1/64 of it that brings the residual down.
@@ -1046,7 +1048,7 @@ function gamma_loop!(
                 g = abs(gamma_iter[i])
                 g > ref && (ref = g)
             end
-            if residual_norm_new < solver.atol + solver.rtol * ref
+            if max(max_step, residual_norm_new) < solver.atol + solver.rtol * ref
                 accept_root!(solver.lr, induced_velocity_all, solver.br.va_dist)
                 break
             end
