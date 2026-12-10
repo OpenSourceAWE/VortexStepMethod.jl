@@ -26,6 +26,8 @@ Main structure for calculating aerodynamic properties of bodies. Use the constru
                         each `AIC[:, :, k]` slice is a contiguous BLAS matrix
 - `AIC_aero_center::Array{Float64, 3}` = zeros(P, P, 3): aerodynamic-centre (LLT)
                         influence coefficients, used only for the corrected angle of attack
+- `induced_velocity_dist::Matrix{Float64}` = zeros(P, 3): velocity induced at each
+                        aerodynamic centre, for the corrected angle of attack [m/s]
 - `projected_area::Float64` = 1.0: The area projected onto the xy-plane of the KA body frame [m²]
 - `c_ref::Float64` = 1.0: Reference chord length (max panel chord) [m]
 - `cache::Vector{PreallocationTools.LazyBufferCache{typeof(identity), typeof(identity)}}` = [LazyBufferCache() for _ in 1:12]
@@ -47,6 +49,7 @@ Main structure for calculating aerodynamic properties of bodies. Use the constru
     work_vectors::NTuple{10, MVector{3, T}} = ntuple(_ -> zeros(MVector{3, T}), 10)
     AIC::Array{T, 3} = zeros(T, P, P, 3)
     AIC_aero_center::Array{T, 3} = zeros(T, P, P, 3)
+    induced_velocity_dist::Matrix{T} = zeros(T, P, 3)
     projected_area::T = one(T)
     c_ref::T = one(T)
     cache::Vector{PreallocationTools.LazyBufferCache{typeof(identity), typeof(identity)}} = [LazyBufferCache() for _ in 1:12]
@@ -542,7 +545,7 @@ function update_effective_angle_of_attack!(alpha_corrected,
     calculate_AIC_matrices!(body_aero, LLT, core_radius_fraction, va_dist,
                             va_unit_dist, body_aero.AIC_aero_center)
 
-    induced_velocity = body_aero.cache[1][va_vec_dist]
+    induced_velocity = body_aero.induced_velocity_dist
     for k in 1:3
         mul!(view(induced_velocity, :, k), view(body_aero.AIC_aero_center, :, :, k), gamma)
     end

@@ -62,3 +62,4 @@ test/generated/
 
 # Generated aero tables and run logs
 *.arrow
+scripts/clib/build/
