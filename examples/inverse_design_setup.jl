@@ -157,21 +157,52 @@ end
 
 design_polar(model, x) = kite_polar(design_wing(model, x))
 
+# Sideslip [rad] and r̂ over which a yaw derivative must hold to be kept, and the relative
+# difference from the secant over that range it may show.
+YAW_STEP = deg2rad(1.0)
+YAW_SECANT_TOLERANCE = 0.1
+
+"""
+CMz of `body` about `REFERENCE_POINT` at `alpha`, `beta` [rad] and r̂ `yaw_rate`, solved
+from zero circulation; NaN where VSM does not converge.
+"""
+function yaw_moment(solver, body, alpha, beta, yaw_rate)
+    omega = [0.0, 0.0, yaw_rate * 2VA / body.wings[1].span]
+    set_va!(body, apparent_wind(alpha, beta, VA), omega; reference_point=REFERENCE_POINT)
+    cmz = solve!(solver, body, nothing).moment_coeffs[3]
+    return solver.lr.converged ? cmz : NaN
+end
+
+"""
+`derivative` where it is within `YAW_SECANT_TOLERANCE` of the secant through `plus` and
+`minus`, taken `YAW_STEP` either side; NaN otherwise.
+"""
+function held_derivative(derivative, plus, minus)
+    secant = (plus - minus) / 2YAW_STEP
+    agrees = abs(derivative - secant) <= YAW_SECANT_TOLERANCE * max(abs(secant), 0.1)
+    return agrees ? derivative : NaN
+end
+
 """
 Yaw-moment derivatives of `wing` about `REFERENCE_POINT` at each kite angle of attack in
 `ALPHA` and zero sideslip, each solved from zero circulation: `cn_beta` = dCMz/dβ [1/rad]
 and `cn_r` = dCMz/dr̂ with r̂ = r b / 2V, r the yaw rate about z. NaN where VSM does not
-converge.
+converge or the derivative does not hold over `YAW_STEP` of sideslip or r̂.
 """
 function yaw_derivatives(wing)
     body, solver = vsm_model(wing; use_gamma_prev=false, reference_point=REFERENCE_POINT)
     cn_beta = fill(NaN, length(ALPHA))
     cn_r = fill(NaN, length(ALPHA))
     for (i, alpha) in enumerate(deg2rad.(ALPHA))
+        set_va!(body, apparent_wind(alpha, 0.0, VA); reference_point=REFERENCE_POINT)
         derivatives = stability_derivatives(solver, body, alpha, 0.0, VA)
         derivatives.converged || continue
-        cn_beta[i] = derivatives.dbeta[6]
-        cn_r[i] = derivatives.dr[6]
+        cn_beta[i] = held_derivative(derivatives.dbeta[6],
+            yaw_moment(solver, body, alpha, YAW_STEP, 0.0),
+            yaw_moment(solver, body, alpha, -YAW_STEP, 0.0))
+        cn_r[i] = held_derivative(derivatives.dr[6],
+            yaw_moment(solver, body, alpha, 0.0, YAW_STEP),
+            yaw_moment(solver, body, alpha, 0.0, -YAW_STEP))
     end
     return (; cn_beta, cn_r)
 end
