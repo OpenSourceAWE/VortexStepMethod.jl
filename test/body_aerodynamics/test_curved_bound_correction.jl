@@ -73,12 +73,12 @@ arc_points(radius=4.0, half_angle=55.0, n_sections=21) = [
         @test body_aero.AIC_curved_correction == 2 .* kept
 
         body_aero.AIC_curved_correction .= kept
-        sol = solve!(solver, body_aero, nothing)
+        sol = solve!(solver, body_aero, zeros(n_panels))
         fresh_wing = wing_through(arc_points(), n_panels)
         fresh_body = BodyAerodynamics([fresh_wing])
         set_va!(fresh_body, second_inflow)
         fresh_solver = Solver(n_panels, fresh_wing.n_unrefined_sections)
-        fresh = solve!(fresh_solver, fresh_body, nothing)
+        fresh = solve!(fresh_solver, fresh_body, zeros(n_panels))
         @test sol.cl ≈ fresh.cl rtol = 1e-12
         @test sol.cd ≈ fresh.cd rtol = 1e-12
     end
