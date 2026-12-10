@@ -1,9 +1,11 @@
 # Changelog
 
-## Unreleased
+## VortexStepMethod v6.3.1 2026-12-10
 
 ### Fixed
 
+- `compute_refined_section_interpolation!` gives mirror-symmetric weights on a mirror-symmetric wing: each refined section is projected onto the nearest unrefined bay instead of matched by arc length from the first tip, which drifted up to 0.18 of a bay on the V3 geometry.
+- The Li/Gaunaa spanwise artificial viscosity is off by default again (`is_with_artificial_viscosity = false`), as it was up to v6.2.0. Switched on, a cold LOOP solve a few degrees past stall can stop converging where it converged before, on wings of 3 to 20 panels alike, and where it converges its forces differ. Default solves give the v6.2.0 results again; `is_with_artificial_viscosity = true` still switches it on.
 - `load_neuralfoil_model` holds a lock while it reads or fills its model cache, so polars built from several tasks at once no longer race on the cache `Dict`; tasks that ask for the same model at the same time get the same object.
 - `linearize(...; backend=nothing)` loads FiniteDiff itself; it used to work only because another dependency had loaded it.
 

@@ -160,7 +160,7 @@ Solver configuration, used within [`VSMSettings`](@ref).
 - `relaxation_factor`: Convergence relaxation factor
     (default `0.03`)
 - `is_with_artificial_viscosity`: Apply the Li/Gaunaa spanwise artificial viscosity
-    to post-stall panels in the `"LOOP"` solver (default `true`)
+    to post-stall panels in the `"LOOP"` solver (default `false`)
 - `artificial_viscosity_factor`: Viscosity scaling coefficient k
     (default `0.035`)
 - `type_initial_gamma_distribution`:
@@ -191,7 +191,7 @@ Solver configuration, used within [`VSMSettings`](@ref).
     rtol::Float64 = 1e-5                    # relative residual tolerance [-]
     tol_reference_error::Float64 = 0.001
     relaxation_factor::Float64 = 0.03       # relaxation factor for convergence
-    is_with_artificial_viscosity::Bool = true   # Li/Gaunaa post-stall artificial viscosity
+    is_with_artificial_viscosity::Bool = false  # Li/Gaunaa post-stall artificial viscosity
     artificial_viscosity_factor::Float64 = 0.035 # viscosity scaling coefficient k
     type_initial_gamma_distribution::InitialGammaDistribution = ZEROS # see: [`InitialGammaDistribution`](@ref)
     use_gamma_prev::Bool = true             # start an unseeded solve from the last one
