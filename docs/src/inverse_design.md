@@ -125,7 +125,7 @@ The table samples 65 536 kites evenly over the parameter ranges, and 60 213 of t
 | 12 | 3 393 | 11.6 | 3.3% |
 | 16 | 7 525 | 14.2 | 2.7% |
 
-The table keeps 10 cells per property, 2 023 kites in 0.9 MiB. The slider miss is the distance from the slider to the picked kite's property, as a share of the property's range, over 400 sweeps from settings drawn from the table.
+The table keeps 10 cells per property, 2 023 kites in 1.3 MiB. The slider miss is the distance from the slider to the picked kite's property, as a share of the property's range, over 400 sweeps from settings drawn from the table.
 
 ## The table for the interactive page
 
@@ -134,6 +134,8 @@ The table keeps 10 cells per property, 2 023 kites in 0.9 MiB. The slider miss i
 | field | content |
 |---|---|
 | `source` | one line naming where the table comes from |
+| `yawConvention` | one line stating what `cnBeta` and `cnR` are and their signs |
+| `referencePoint` | `[x, y, z]` [m] in the frame of `sections`, the point the yaw moments are taken about and the yaw rate turns about: a quarter of the V3's centre chord behind the centre leading edge |
 | `alpha` | angles of attack [°] every polar is given at |
 | `parameters` | the design parameters in display order, each `{key, label, unit}`; angles in degrees |
 | `designs` | the sampled kites, see below |
@@ -149,4 +151,6 @@ Each design holds:
 | `properties.maxLiftToDrag` | maximum CL/CD |
 | `properties.cdZeroLift` | CD where CL crosses zero |
 | `cl`, `cd` | the polar at `alpha`; `null` where VSM did not converge |
+| `cnBeta` | yaw stability dCMz/dβ [1/rad] at `alpha` and zero sideslip; positive turns the kite back into the apparent wind; `null` where VSM did not converge or the derivative differs by more than 10 %, and more than 0.01, from the change in CMz over ±1° of sideslip, as past stall |
+| `cnR` | yaw damping dCMz/dr̂ [-] at `alpha`, r̂ = r b / 2V with r the yaw rate about z, b the span and V the apparent wind speed; negative damps yaw; `null` where VSM did not converge or the derivative differs by more than 10 %, and more than 0.01, from the change in CMz over ±1° of r̂ |
 | `sections` | `[{le: [x, y, z], te: [x, y, z]}]` [m], from the left tip to the right tip; x downstream, y to the right tip, z up, the centre leading edge at the origin |
