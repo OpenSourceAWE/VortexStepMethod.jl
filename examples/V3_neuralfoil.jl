@@ -38,7 +38,7 @@ XF_SOLVER = XFoilSolver(npan=XF_NPAN, max_iter=XF_MAX_ITER, ncrit=N_CRIT,
 
 # VSM solver stability settings.
 RELAXATION           = 0.03   # iteration relaxation factor
-ARTIFICIAL_VISCOSITY = false  # post-stall stabiliser for difficult cases
+ARTIFICIAL_VISCOSITY = false  # Li/Gaunaa post-stall artificial viscosity
 
 # V3_25.obj is already in slicer convention (x=chord, y=span, z=up).
 ROTATION = I

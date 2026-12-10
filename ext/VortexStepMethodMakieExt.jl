@@ -5,10 +5,6 @@ import VortexStepMethod: calculate_filaments_for_plotting, calculate_cl, calcula
     calculate_cm
 import VortexStepMethod: ObjAdapter, AirfoilAero
 
-export plot_geometry, plot_distribution, plot_polars, save_plot, show_plot,
-    plot_polar_data, plot_combined_analysis,
-    plot_section_polars
-
 # Global storage for panel mesh observables (for dynamic plotting)
 const PANEL_MESH_OBSERVABLES = Ref{Union{Nothing,Dict}}(nothing)
 # Global storage for airfoil-skin observables, keyed by body objectid.
@@ -883,38 +879,37 @@ function VortexStepMethod.plot_distribution(y_coordinates_list, results_list, la
 end
 
 """
-    plot_polars(solver_list, body_aero_list, label_list;
-                literature_path_list=String[],
-                angle_range=range(0, 20, 2), angle_type="angle_of_attack",
-                angle_of_attack=0.0, side_slip=0.0, va=10.0,
-                title="polar", data_type=nothing, save_path=nothing,
-                is_save=true, is_show=true, use_tex=false)
+    plot_polars(solver_list::AbstractVector{<:Solver},
+                body_aero_list::AbstractVector{<:BodyAerodynamics}, label_list; kwargs...)
 
-Makie implementation of [`plot_polars`](@ref).
+Plot the polars of each solver on its [`BodyAerodynamics`](@ref), swept over angle of
+attack or side slip, beside optional literature data. A method of MakieControlPlots'
+`plot_polars`, added by VortexStepMethod's plotting extension. Returns the `Figure`.
 
 # Arguments
-- `solver_list`: List of aerodynamic solvers
-- `body_aero_list`: List of wing aerodynamics objects
-- `label_list`: List of labels for each configuration
+- `solver_list`: one [`Solver`](@ref) per configuration
+- `body_aero_list`: one [`BodyAerodynamics`](@ref) per solver
+- `label_list`: one label per configuration, then one per literature file
 
 # Keyword arguments
-- `literature_path_list`: Optional paths to literature data files
-- `angle_range`: Range of angles in degrees
-- `angle_type`: "angle_of_attack" or "side_slip" (default: angle_of_attack)
-- `angle_of_attack`: AoA [°] (default: 0.0)
-- `side_slip`: Side slip angle [°] (default: 0.0)
-- `va`: apparent wind speed [m/s] (default: 10.0)
-- `title`: Plot title
-- `data_type`: File extension (default: `nothing`; delegated to `save_plot` backend-aware default)
-- `save_path`: Path to save (default: nothing)
-- `is_save`: Whether to save (default: true)
-- `is_show`: Whether to display (default: true)
-- `use_tex`: Ignored for Makie (default: false)
-- `cl_over_cd`: Plot CL/CD vs angle instead of CL vs CD (default: true)
+- `literature_path_list`: paths to literature data CSV files (default: `String[]`)
+- `angle_range`: angles to sweep [°] (default: `range(0, 20, 2)`)
+- `angle_type`: `"angle_of_attack"` or `"side_slip"` (default: `"angle_of_attack"`)
+- `angle_of_attack`: angle of attack held during a side-slip sweep [°] (default: `0.0`)
+- `side_slip`: side slip angle held during an angle-of-attack sweep [°] (default: `0.0`)
+- `va`: apparent wind speed [m/s] (default: `10.0`)
+- `title`: plot title; also names the saved file (default: `"polar"`)
+- `data_type`: file extension for saving (default: `nothing`, the backend's default)
+- `save_path`: directory to save the figure (default: `nothing`)
+- `is_save`: whether to save (default: `true`)
+- `is_show`: whether to display (default: `true`)
+- `use_tex`: ignored by Makie (default: `false`)
+- `cl_over_cd`: plot CL/CD against angle instead of CL against CD (default: `true`)
+- `show_moments`: add the moment coefficients (default: `false`)
 """
-function VortexStepMethod.plot_polars(
-    solver_list,
-    body_aero_list,
+function MakieControlPlots.plot_polars(
+    solver_list::AbstractVector{<:Solver},
+    body_aero_list::AbstractVector{<:BodyAerodynamics},
     label_list;
     literature_path_list=String[],
     angle_range=range(0, 20, 2),
