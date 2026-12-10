@@ -52,6 +52,17 @@ end
     @test derivatives.dbeta ≈ dbeta rtol = 1e-4 atol = 1e-6
 end
 
+@testset "NONLIN finite-difference derivatives match LOOP ForwardDiff derivatives" begin
+    alpha, beta, va = deg2rad(4.0), deg2rad(3.0), 20.0
+    loop_body, loop_solver = trimmable_wing(0.05; reference_point=[0.25, 0.5, 0.1])
+    body_aero, solver = trimmable_wing(0.05; reference_point=[0.25, 0.5, 0.1],
+                                       solver_type=NONLIN)
+    loop_derivatives = stability_derivatives(loop_solver, loop_body, alpha, beta, va)
+    derivatives = stability_derivatives(solver, body_aero, alpha, beta, va; backend=nothing)
+    @test derivatives.dalpha ≈ loop_derivatives.dalpha rtol = 1e-4 atol = 1e-6
+    @test derivatives.dbeta ≈ loop_derivatives.dbeta rtol = 1e-4 atol = 1e-6
+end
+
 @testset "rate derivatives match central differences of solve! about reference_point" begin
     reference_point = [0.25, 0.5, 0.1]
     body_aero, solver = trimmable_wing(0.05; reference_point, use_gamma_prev=false)
