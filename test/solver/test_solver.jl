@@ -290,12 +290,7 @@ end
     @test all(isfinite, sol.gamma_distribution)
 end
 
-@testset "a default solve smooths the post-stall sawtooth" begin
-    settings = SolverSettings()
-    @test settings.is_with_artificial_viscosity
-    @test Solver(3, 2).is_with_artificial_viscosity
-    @test Solver(3, 2).artificial_viscosity_factor == settings.artificial_viscosity_factor
-
+@testset "the artificial viscosity smooths the post-stall sawtooth" begin
     body_aero = BodyAerodynamics([poststall_wing])
     set_va!(body_aero, [10.0 * cosd(18), 0.0, 10.0 * sind(18)])
     n_panels, n_sections = poststall_wing.n_panels, poststall_wing.n_unrefined_sections
@@ -303,9 +298,26 @@ end
     plain = solve!(Solver(n_panels, n_sections; is_with_artificial_viscosity=false),
         body_aero, start)
     rough_plain = roughness(plain.gamma_distribution)
-    default = solve!(Solver(n_panels, n_sections), body_aero, start)
-    @test default.solver_status == FEASIBLE
-    @test roughness(default.gamma_distribution) < 0.1 * rough_plain
+    smoothed = solve!(Solver(n_panels, n_sections; is_with_artificial_viscosity=true),
+        body_aero, start)
+    @test smoothed.solver_status == FEASIBLE
+    @test roughness(smoothed.gamma_distribution) < 0.1 * rough_plain
+end
+
+@testset "a default solve just past stall converges to the v6.2.0 answer" begin
+    settings = SolverSettings()
+    @test !settings.is_with_artificial_viscosity
+    @test Solver(3, 2).is_with_artificial_viscosity == settings.is_with_artificial_viscosity
+    @test Solver(3, 2).artificial_viscosity_factor == settings.artificial_viscosity_factor
+
+    wing = flat_plate_wing(; n_panels=4, span=4.0)
+    body_aero = BodyAerodynamics([wing])
+    set_va!(body_aero, [10.0 * cosd(21), 0.0, 10.0 * sind(21)])
+    sol = solve!(Solver(wing.n_panels, wing.n_unrefined_sections), body_aero)
+    @test sol.solver_status == FEASIBLE
+    # Body z-force coefficient and tip circulation VortexStepMethod v6.2.0 gives here.
+    @test sol.force_coeffs[3] ≈ 0.7992639421194376 rtol=1e-4
+    @test sol.gamma_distribution[1] ≈ 6.166341871085546 rtol=1e-4
 end
 
 @testset "solve! starts from the circulation it is handed" begin

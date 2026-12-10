@@ -1061,10 +1061,13 @@ sections. For refined section i, the interpolated value is:
     out[i] = weight[i] * unrefined[left_idx[i]] +
              (1 - weight[i]) * unrefined[left_idx[i] + 1]
 
-Positions are quarter-chord arc-length along the unrefined and refined sections.
-The first refined section is pinned to `left_idx == 1`, `weight == 1` (returns
-`unrefined[1]` exactly) and the last refined section to `left_idx == n_unref - 1`,
-`weight == 0` (returns `unrefined[end]` exactly).
+Each refined quarter-chord point is projected onto the nearest unrefined bay (the
+straight segment between two consecutive unrefined quarter-chord points); `left_idx`
+is that bay and `weight` is one minus the projection parameter, so a refined section
+that coincides with an unrefined one gets it exactly. The first refined section is
+pinned to `left_idx == 1`, `weight == 1` (returns `unrefined[1]` exactly) and the last
+refined section to `left_idx == n_unref - 1`, `weight == 0` (returns `unrefined[end]`
+exactly).
 
 `reuse_aero_data` keeps the surface tables the refined sections already hold
 instead of reblending them from the unrefined ones, the same preservation
@@ -1094,46 +1097,30 @@ function compute_refined_section_interpolation!(wing::AbstractWing{T};
 
     @inline qc(s, j) = s.LE_point[j] + 0.25 * (s.TE_point[j] - s.LE_point[j])
 
-    s_unref = Vector{Float64}(undef, n_unref)
-    s_unref[1] = 0.0
-    for k in 2:n_unref
-        u_prev = wing.unrefined_sections[k - 1]
-        u_cur = wing.unrefined_sections[k]
-        d = 0.0
-        for j in 1:3
-            dq = qc(u_cur, j) - qc(u_prev, j)
-            d += dq * dq
-        end
-        s_unref[k] = s_unref[k - 1] + sqrt(d)
-    end
-
-    s_ref = Vector{Float64}(undef, n_sections)
-    s_ref[1] = 0.0
-    for i in 2:n_sections
-        r_prev = wing.refined_sections[i - 1]
-        r_cur = wing.refined_sections[i]
-        d = 0.0
-        for j in 1:3
-            dq = qc(r_cur, j) - qc(r_prev, j)
-            d += dq * dq
-        end
-        s_ref[i] = s_ref[i - 1] + sqrt(d)
-    end
-
     for i in 1:n_sections
-        target = s_ref[i]
-        left = 1
+        r = wing.refined_sections[i]
+        p1, p2, p3 = qc(r, 1), qc(r, 2), qc(r, 3)
+        best_left = 1
+        best_t = 0.0
+        best_d2 = Inf
         for k in 1:(n_unref - 1)
-            if s_unref[k + 1] >= target || k == n_unref - 1
-                left = k
-                break
+            ua = wing.unrefined_sections[k]
+            ub = wing.unrefined_sections[k + 1]
+            a1, a2, a3 = qc(ua, 1), qc(ua, 2), qc(ua, 3)
+            e1, e2, e3 = qc(ub, 1) - a1, qc(ub, 2) - a2, qc(ub, 3) - a3
+            len2 = e1 * e1 + e2 * e2 + e3 * e3
+            t = len2 > 1e-30 ?
+                ((p1 - a1) * e1 + (p2 - a2) * e2 + (p3 - a3) * e3) / len2 : 0.0
+            t = clamp(t, 0.0, 1.0)
+            d1, d2, d3 = p1 - (a1 + t * e1), p2 - (a2 + t * e2), p3 - (a3 + t * e3)
+            dist2 = d1 * d1 + d2 * d2 + d3 * d3
+            # strict improvement: a point on a shared section stays in the first bay
+            if dist2 < best_d2 - 1e-24
+                best_left, best_t, best_d2 = k, t, dist2
             end
         end
-        seg = s_unref[left + 1] - s_unref[left]
-        t = seg > 1e-30 ? (target - s_unref[left]) / seg : 0.0
-        t = clamp(t, 0.0, 1.0)
-        wing.refined_section_left_idx[i] = Int16(left)
-        wing.refined_section_weight[i] = T(1.0 - t)
+        wing.refined_section_left_idx[i] = Int16(best_left)
+        wing.refined_section_weight[i] = T(1.0 - best_t)
     end
 
     wing.refined_section_left_idx[1] = Int16(1)
