@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## VortexStepMethod v6.3.1 2026-12-10
 
 ### Fixed
 
