@@ -3,6 +3,7 @@ if Base.active_project() != joinpath(@__DIR__, "Project.toml")
     Pkg.activate(@__DIR__)
 end
 using LinearAlgebra
+using NPZ
 using VortexStepMethod
 using VortexStepMethod.ObjAdapter
 using VortexStepMethod: solve_base!

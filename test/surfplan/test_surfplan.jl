@@ -1,4 +1,5 @@
 using Test
+using NPZ
 using VortexStepMethod
 using VortexStepMethod.SurfplanAdapter: surfplan_to_aero_yaml
 using VortexStepMethod.AirfoilAero: NeuralFoilSolver

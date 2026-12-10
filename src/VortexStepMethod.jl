@@ -10,9 +10,7 @@ using DelimitedFiles
 using DefaultApplication
 using Measures
 using LaTeXStrings
-using NonlinearSolve
-using SciMLBase
-import NonlinearSolve: solve, solve!
+import CommonSolve: solve, solve!
 using Interpolations
 using Parameters
 using Printf: @sprintf
@@ -372,7 +370,7 @@ function install_examples(add_packages=true)
     src = joinpath(pkg_root, "data")
     isdir(src) && cp(src, "data"; force=true)
     if add_packages
-        for pkg in ("GLMakie", "LaTeXStrings", "Xfoil", "CSV", "DataFrames")
+        for pkg in ("GLMakie", "LaTeXStrings", "NPZ", "Xfoil", "CSV", "DataFrames")
             if !(pkg ∈ keys(Pkg.project().dependencies))
                 Pkg.add(pkg)
             end
