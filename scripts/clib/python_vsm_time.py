@@ -36,7 +36,7 @@ def main(package):
                     gamma_initial_distribution_type="elliptical",
                     reference_point=[0.422646, 0.0, 9.3667],
                     is_aoa_corrected=False, is_with_attached_trailed_vortex_force=False,
-                    is_with_artificial_viscosity=True)
+                    is_with_artificial_viscosity=False)
     body.va_initialize(2.82, 7.4, 0.0)
     results = solver.solve(body)
     seconds = []
