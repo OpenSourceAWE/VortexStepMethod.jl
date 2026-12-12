@@ -10,7 +10,7 @@
   `area_all_panels`, `projected_area`, `wing_span`, `aspect_ratio_projected`,
   `center_of_pressure` and `panel_cp_locations`. `calc_only_f_and_gamma` skips the
   projections, span and centers of pressure.
-- `scripts/clib`: build the solve of the V3 kite into a C library with `juliac --trim` and call it from Python. The solve path is now statically typed throughout, so it trims, and its results are the same.
+- `scripts/clib`: build the solve of the V3 kite into a C library with `juliac --trim` and call it from Python, as `solve_v3_kite.py` shows; a failed solve returns an error code. The solve path is now statically typed throughout, so it trims, and its results are the same.
 
 ### Changed
 
@@ -32,6 +32,7 @@
 ### Fixed
 
 - `linearize(...; backend=nothing)` loads FiniteDiff itself; it used to work only because another dependency had loaded it.
+- A solve no longer reports success at a non-physical circulation. A NONLIN solve counts as converged only once both its Newton step and the fixed-point residual it leaves meet the tolerance; before, a small enough Newton step was enough. A converged solve, LOOP or NONLIN, whose induced speed exceeds the onset speed at some panel now gets `solver_status == INFEASIBLE`, and `throw_on_fail=true` throws on it. Before, NONLIN started far from the answer could report `FEASIBLE` at circulations 30 to 600 times the physical one. Physical solves give the same results as before.
 
 ## VortexStepMethod v6.3.1 2026-12-10
 

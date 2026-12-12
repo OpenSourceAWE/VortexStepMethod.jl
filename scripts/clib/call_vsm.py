@@ -1,90 +1,90 @@
-"""Solve the wing of libvsm from Python and compare with Julia.
+"""Check the solve, Jacobian and failures of libvsm against Julia, and time them.
 
-Usage: python call_vsm.py <package dir>
-Reads the library build_clib.jl wrote to scripts/clib/build/bundle and the results
-julia_reference.jl wrote beside it. Needs numpy, not Julia.
+Usage: python call_vsm.py
+Reads the library build_clib.jl builds and the results julia_reference.jl writes.
+Needs numpy, not Julia.
 """
 
 import ctypes
 import statistics
 import sys
 import time
-from pathlib import Path
 
 import numpy as np
 
-DOUBLE_P = ctypes.POINTER(ctypes.c_double)
+from solve_v3_kite import FAILURES, LIBRARY, load_library, solve
+
 TOLERANCE = 1e-9
+FAILING_INFLOWS = {1: ([10, 0, 0], [0, 0, 5]), 2: ([0, 0, 0], [0, 0, 0])}
 
 
-def load_library(path):
-    lib = ctypes.CDLL(str(path))
-    lib.vsm_n_panels.restype = ctypes.c_int64
+def solve_jacobian(lib, va, omega):
     lib.vsm_n_sections.restype = ctypes.c_int64
-    lib.vsm_solve.restype = ctypes.c_int32
-    lib.vsm_solve.argtypes = [DOUBLE_P] * 5
-    lib.vsm_jacobian.restype = ctypes.c_int32
-    lib.vsm_jacobian.argtypes = [DOUBLE_P] * 4
-    return lib
+    n_results = 6 + lib.vsm_n_sections()
+    jacobian, results = np.zeros((n_results, 6), order="F"), np.zeros(n_results)
+    lib.vsm_jacobian.argtypes = [np.ctypeslib.ndpointer(dtype=float)] * 4
+    status = lib.vsm_jacobian(va, omega, jacobian, results)
+    if status != 0:
+        raise RuntimeError(f"Jacobian failed: {FAILURES[status]}")
+    return jacobian
 
 
-def pointers(*arrays):
-    return [array.ctypes.data_as(DOUBLE_P) for array in arrays]
+def fails_as(lib, va, omega, reason):
+    try:
+        solve(lib, va, omega)
+    except RuntimeError as error:
+        print(error)
+        return reason in str(error)
+    return False
 
 
 def relative_error(value, reference):
     return np.max(np.abs(value - reference)) / np.max(np.abs(reference))
 
 
-def main(package):
-    build = package / "scripts" / "clib" / "build"
-    library = build / "bundle" / "lib" / "libvsm.so"
+def main():
     start = time.perf_counter()
-    lib = load_library(library)
-    n_panels = lib.vsm_n_panels()
+    lib = load_library()
     load_seconds = time.perf_counter() - start
 
-    lines = (build / "julia_reference.txt").read_text().split("\n")
-    va, force_jl, moment_jl, gamma_jl, jacobian_jl = (
+    bundle = LIBRARY.parent.parent
+    lines = (bundle.parent / "julia_reference.txt").read_text().split("\n")
+    va, *references, jacobian_jl = (
         np.array(line.split(), dtype=float) for line in lines[:5])
     julia_seconds = float(lines[5])
 
-    omega, force, moment = np.zeros(3), np.zeros(3), np.zeros(3)
-    gamma = np.zeros(n_panels)
-    arguments = pointers(va, omega, force, moment, gamma)
     start = time.perf_counter()
-    status = lib.vsm_solve(*arguments)
+    solve(lib, va)
     first_solve_seconds = time.perf_counter() - start
     seconds = []
     for _ in range(200):
         start = time.perf_counter()
-        lib.vsm_solve(*arguments)
+        solve(lib, va)
         seconds.append(time.perf_counter() - start)
 
-    n_results = 6 + lib.vsm_n_sections()
-    jacobian = np.zeros((n_results, 6), order="F")
-    results = np.zeros(n_results)
-    jacobian_status = lib.vsm_jacobian(*pointers(va, omega, jacobian, results))
+    jacobian = solve_jacobian(lib, va, np.zeros(3))
+    failures_ok = all([fails_as(lib, *inflow, FAILURES[status])
+                       for status, inflow in FAILING_INFLOWS.items()])
+    force, moment, gamma = solve(lib, va)
+    errors = {name: relative_error(value, reference) for name, value, reference in zip(
+        ("force", "moment", "gamma", "Jacobian"),
+        (force, moment, gamma, jacobian.ravel(order="F")), (*references, jacobian_jl))}
 
-    errors = {"force": relative_error(force, force_jl),
-              "moment": relative_error(moment, moment_jl),
-              "gamma": relative_error(gamma, gamma_jl),
-              "Jacobian": relative_error(jacobian.ravel(order="F"), jacobian_jl)}
-    bundle_bytes = sum(f.stat().st_size for f in (build / "bundle").rglob("*")
-                       if f.is_file() and not f.is_symlink())
-    print(f"solve status {status}, Jacobian status {jacobian_status} (0 = converged)")
+    bundle_bytes = sum(file.stat().st_size for file in bundle.rglob("*")
+                       if file.is_file() and not file.is_symlink())
     print(f"force {force} N, moment {moment} Nm")
     print("max relative difference to Julia: " +
           ", ".join(f"{name} {error:.1e}" for name, error in errors.items()))
     print(f"median solve: from Python {1e3 * statistics.median(seconds):.3f} ms, "
           f"in Julia {1e3 * julia_seconds:.3f} ms")
     print(f"library load and first call {1e3 * load_seconds:.0f} ms, first solve "
-          f"{1e3 * first_solve_seconds:.1f} ms, libvsm.so "
-          f"{library.stat().st_size / 2**20:.1f} MiB, bundle {bundle_bytes / 2**20:.0f} MiB")
-    ok = status == 0 and jacobian_status == 0 and max(errors.values()) < TOLERANCE
+          f"{1e3 * first_solve_seconds:.1f} ms")
+    print(f"libvsm.so {LIBRARY.stat().st_size / 2**20:.1f} MiB, "
+          f"bundle {bundle_bytes / 2**20:.0f} MiB")
+    ok = failures_ok and max(errors.values()) < TOLERANCE
     print("PASS" if ok else "FAIL", f"(tolerance {TOLERANCE:g})")
     return 0 if ok else 1
 
 
 if __name__ == "__main__":
-    sys.exit(main(Path(sys.argv[1]).resolve()))
+    sys.exit(main())

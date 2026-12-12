@@ -1,7 +1,8 @@
-"""Time the Python Vortex-Step-Method (awegroup) on the same V3 kite as call_vsm.py.
+"""Time each circulation loop of the Python Vortex-Step-Method (awegroup) on the V3 kite
+at the inflow of call_vsm.py.
 
 Usage: python python_vsm_time.py <package dir>
-Needs `pip install git+https://github.com/awegroup/Vortex-Step-Method@v2.3.0`.
+Needs `pip install casadi git+https://github.com/awegroup/Vortex-Step-Method@v2.3.0`.
 """
 
 import statistics
@@ -32,20 +33,23 @@ def main(package):
         body = BodyAerodynamics.instantiate(
             n_panels=50, file_path=python_geometry(package, directory),
             spanwise_panel_distribution="uniform")
-    solver = Solver(max_iterations=5000, allowed_error=1e-6, relaxation_factor=0.01,
-                    gamma_initial_distribution_type="elliptical",
-                    reference_point=[0.422646, 0.0, 9.3667],
-                    is_aoa_corrected=False, is_with_attached_trailed_vortex_force=False,
-                    is_with_artificial_viscosity=False)
     body.va_initialize(2.82, 7.4, 0.0)
-    results = solver.solve(body)
-    seconds = []
-    for _ in range(20):
-        start = time.perf_counter()
-        solver.solve(body)
-        seconds.append(time.perf_counter() - start)
-    force = [results["Fx"], results["Fy"], results["Fz"]]
-    print(f"Python VSM: force {force}, median solve {1e3 * statistics.median(seconds):.1f} ms")
+    for loop in ("base", "anderson", "casadi_newton"):
+        solver = Solver(gamma_loop_type=loop, max_iterations=5000, allowed_error=1e-6,
+                        relaxation_factor=0.01,
+                        gamma_initial_distribution_type="elliptical",
+                        reference_point=[0.422646, 0.0, 9.3667], is_aoa_corrected=False,
+                        is_with_attached_trailed_vortex_force=False,
+                        is_with_artificial_viscosity=False)
+        results = solver.solve(body)
+        seconds = []
+        for _ in range(20):
+            start = time.perf_counter()
+            solver.solve(body)
+            seconds.append(time.perf_counter() - start)
+        force = [results["Fx"], results["Fy"], results["Fz"]]
+        print(f"Python VSM {loop}: converged {results['gamma_converged']}, "
+              f"force {force} N, median solve {1e3 * statistics.median(seconds):.1f} ms")
 
 
 if __name__ == "__main__":
