@@ -10,7 +10,7 @@
   `area_all_panels`, `projected_area`, `wing_span`, `aspect_ratio_projected`,
   `center_of_pressure` and `panel_cp_locations`. `calc_only_f_and_gamma` skips the
   projections, span and centers of pressure.
-- `scripts/clib`: build the solve of the V3 kite into a C library with `juliac --trim` and call it from Python. The solve path is now statically typed throughout, so it trims, and its results are the same; the library does not load yet, because NPZ and SciMLBase run code at load time that trimming cannot compile.
+- `scripts/clib`: build the solve of the V3 kite into a C library with `juliac --trim` and call it from Python, as `solve_v3_kite.py` shows; a failed solve returns an error code. The solve path is now statically typed throughout, so it trims, and its results are the same; the library does not load yet, because NPZ and SciMLBase run code at load time that trimming cannot compile.
 
 ### Changed
 
