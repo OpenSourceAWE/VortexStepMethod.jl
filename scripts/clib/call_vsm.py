@@ -78,8 +78,9 @@ def main():
     print(f"median solve: from Python {1e3 * statistics.median(seconds):.3f} ms, "
           f"in Julia {1e3 * julia_seconds:.3f} ms")
     print(f"library load and first call {1e3 * load_seconds:.0f} ms, first solve "
-          f"{1e3 * first_solve_seconds:.1f} ms, libvsm.so "
-          f"{LIBRARY.stat().st_size / 2**20:.1f} MiB, bundle {bundle_bytes / 2**20:.0f} MiB")
+          f"{1e3 * first_solve_seconds:.1f} ms")
+    print(f"libvsm.so {LIBRARY.stat().st_size / 2**20:.1f} MiB, "
+          f"bundle {bundle_bytes / 2**20:.0f} MiB")
     ok = failures_ok and max(errors.values()) < TOLERANCE
     print("PASS" if ok else "FAIL", f"(tolerance {TOLERANCE:g})")
     return 0 if ok else 1
