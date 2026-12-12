@@ -33,7 +33,7 @@ NF_SOLVER = NeuralFoilSolver(model_size=NF_MODEL_SIZE, n_crit=N_CRIT,
 
 # VSM solver stability settings.
 RELAXATION           = 0.03   # iteration relaxation factor
-ARTIFICIAL_VISCOSITY = false  # Li/Gaunaa post-stall artificial viscosity
+ARTIFICIAL_VISCOSITY = true   # Li/Gaunaa post-stall artificial viscosity
 
 # Convert-then-load: the .obj mesh is sliced per section, each section fitted and swept
 # over (alpha, delta) with the chosen solver, written as long-format POLAR_MATRICES.

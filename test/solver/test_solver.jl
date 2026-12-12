@@ -1,4 +1,5 @@
 using VortexStepMethod
+using VortexStepMethod: relaxation_factor_limit
 using VortexStepMethod.AirfoilAero: lei_poly_coeffs
 using ForwardDiff
 using LinearAlgebra
@@ -218,7 +219,7 @@ end
 
 @testset "solve! fills the reference inflow and the centers of pressure" begin
     body_aero = inviscid_plates_aero([(4.0, -4.0)])
-    solver = Solver(length(body_aero.panels), 2)
+    solver = Solver(length(body_aero.panels), 2; is_with_attached_trailed_force=false)
     sol = solve!(solver, body_aero)
     @test sol.va_ref_vec ≈ 12.0 .* [cosd(5), 0.0, sind(5)]
     @test sol.q_ref ≈ 0.5 * solver.density * 12.0^2
@@ -246,6 +247,26 @@ end
     @test all(isnan, solve!(solver, gapped).center_of_pressure)
 end
 
+@testset "the default relaxation follows the stability limit of Li et al. 2026" begin
+    body_aero = inviscid_plates_aero([(2.0, -2.0)])
+    panels = body_aero.panels
+    slope = VortexStepMethod.steepest_lift_slope(first(panels))
+    @test slope ≈ 2π rtol = 1e-12
+    bound = 2 / (1 + 0.25 * length(panels) / 4.0 * slope)
+    @test relaxation_factor_limit(panels, LLT) ≈ bound rtol = 1e-12
+    @test relaxation_factor_limit(panels, VSM) ≈ bound / 2 rtol = 1e-12
+
+    n_panels = length(panels)
+    default_gamma = copy(solve!(Solver(n_panels, 2), body_aero).gamma_distribution)
+    named = Solver(n_panels, 2; relaxation_factor=0.02)
+    @test solve!(named, body_aero).gamma_distribution ≈ default_gamma rtol = 1e-4
+    one_step(factor) = begin
+        solver = Solver(n_panels, 2; relaxation_factor=factor, max_iterations=1)
+        copy(solve!(solver, body_aero, nothing).gamma_distribution)
+    end
+    @test one_step(0.01) ≈ one_step(0.02) ./ 2 rtol = 1e-3
+end
+
 @testset "Spanwise Laplacian tip closures" begin
     # Interior three-point stencil plus the Eq. 15 tip closures.
     n = 5
@@ -264,22 +285,36 @@ end
 end
 
 """
-    flat_plate_wing(; n_panels=20, span=20.0, chord=1.0)
+    flat_plate_wing(; n_panels=20, span=20.0, chord=1.0, model=POLY,
+                    data=lei_poly_coeffs(0.1, 0.0))
 
 A rectangular wing with a Breukels flat-plate (zero-camber) LEI polar that genuinely
 stalls: the local lift slope is positive in attached flow and turns negative past
 stall, which is what the artificial-viscosity path keys on. The planar rectangular
 planform keeps the stall behaviour predictable across the span, unlike a drooped kite.
 """
-function flat_plate_wing(; n_panels=20, span=20.0, chord=1.0)
+function flat_plate_wing(; n_panels=20, span=20.0, chord=1.0, model=POLY,
+                         data=lei_poly_coeffs(0.1, 0.0))
     wing = Wing(n_panels; spanwise_distribution=LINEAR)
-    coeffs = lei_poly_coeffs(0.1, 0.0)
-    add_section!(wing, [0.0,  span/2, 0.0], [chord,  span/2, 0.0],
-                 LEI_AIRFOIL_BREUKELS, coeffs)
-    add_section!(wing, [0.0, -span/2, 0.0], [chord, -span/2, 0.0],
-                 LEI_AIRFOIL_BREUKELS, coeffs)
+    add_section!(wing, [0.0,  span/2, 0.0], [chord,  span/2, 0.0], model, data)
+    add_section!(wing, [0.0, -span/2, 0.0], [chord, -span/2, 0.0], model, data)
     refine!(wing)
     return wing
+end
+
+"""
+    breukels_table()
+
+The flat-plate Breukels polar of [`flat_plate_wing`](@ref) sampled every degree from -30°
+to 50°, as Python's VSM tabulates it, as `POLAR_VECTORS` data.
+"""
+function breukels_table()
+    cl_coeffs, cd_coeffs, cm_coeffs = lei_poly_coeffs(0.1, 0.0)
+    alpha = -30.0:1.0:50.0
+    cl = [abs(a) > 20 ? 2cosd(a) * sind(a)^2 : evalpoly(a, cl_coeffs) for a in alpha]
+    cd = [abs(a) > 20 ? 2sind(a)^3 : evalpoly(a, cd_coeffs) for a in alpha]
+    cm = [evalpoly(a, cm_coeffs) for a in alpha]
+    return (collect(deg2rad.(alpha)), cl, cd, cm)
 end
 poststall_wing = flat_plate_wing()
 
@@ -301,13 +336,14 @@ roughness(v) = sum(abs, @views v[1:end-2] .- 2 .* v[2:end-1] .+ v[3:end])
     # Attached flow: the local slope is positive everywhere, so mu stays zero,
     # the solve is skipped, and gamma is returned untouched.
     gamma_attached = spiky()
-    @test !viscosity!(gamma_attached, attached)
+    @test viscosity!(gamma_attached, attached) == 0
     @test gamma_attached == spiky()
 
-    # Post-stall: the solve fires and smooths the sawtooth.
+    # Post-stall: the solve fires, smooths the sawtooth, and mu, still short of its
+    # post-stall value, leaves a residual.
     gamma_stalled = spiky()
     rough_before = roughness(gamma_stalled)
-    @test viscosity!(gamma_stalled, post_stall)
+    @test viscosity!(gamma_stalled, post_stall) > 0
     @test roughness(gamma_stalled) < rough_before
 
     # The attached (hot) path must not allocate.
@@ -338,7 +374,12 @@ end
     @test all(isfinite, sol.gamma_distribution)
 end
 
-@testset "the artificial viscosity smooths the post-stall sawtooth" begin
+@testset "a default solve smooths the post-stall sawtooth" begin
+    settings = SolverSettings()
+    @test settings.is_with_artificial_viscosity
+    @test Solver(3, 2).is_with_artificial_viscosity
+    @test Solver(3, 2).artificial_viscosity_factor == settings.artificial_viscosity_factor
+
     body_aero = BodyAerodynamics([poststall_wing])
     set_va!(body_aero, [10.0 * cosd(18), 0.0, 10.0 * sind(18)])
     n_panels, n_sections = poststall_wing.n_panels, poststall_wing.n_unrefined_sections
@@ -346,26 +387,32 @@ end
     plain = solve!(Solver(n_panels, n_sections; is_with_artificial_viscosity=false),
         body_aero, start)
     rough_plain = roughness(plain.gamma_distribution)
-    smoothed = solve!(Solver(n_panels, n_sections; is_with_artificial_viscosity=true),
-        body_aero, start)
-    @test smoothed.solver_status == FEASIBLE
-    @test roughness(smoothed.gamma_distribution) < 0.1 * rough_plain
+    default = solve!(Solver(n_panels, n_sections), body_aero, start)
+    @test default.solver_status == FEASIBLE
+    @test roughness(default.gamma_distribution) < 0.1 * rough_plain
 end
 
-@testset "a default solve just past stall converges to the v6.2.0 answer" begin
-    settings = SolverSettings()
-    @test !settings.is_with_artificial_viscosity
-    @test Solver(3, 2).is_with_artificial_viscosity == settings.is_with_artificial_viscosity
-    @test Solver(3, 2).artificial_viscosity_factor == settings.artificial_viscosity_factor
-
-    wing = flat_plate_wing(; n_panels=4, span=4.0)
+@testset "post-stall solves converge with the viscosity on, cold and swept down" begin
+    wing = flat_plate_wing(; n_panels=12, span=4.0, model=POLAR_VECTORS,
+                           data=breukels_table())
     body_aero = BodyAerodynamics([wing])
-    set_va!(body_aero, [10.0 * cosd(21), 0.0, 10.0 * sind(21)])
-    sol = solve!(Solver(wing.n_panels, wing.n_unrefined_sections), body_aero)
-    @test sol.solver_status == FEASIBLE
-    # Body z-force coefficient and tip circulation VortexStepMethod v6.2.0 gives here.
-    @test sol.force_coeffs[3] ≈ 0.7992639421194376 rtol=1e-4
-    @test sol.gamma_distribution[1] ≈ 6.166341871085546 rtol=1e-4
+    new_solver() = Solver(wing.n_panels, wing.n_unrefined_sections;
+                          is_with_artificial_viscosity=true)
+    set_alpha!(alpha) = set_va!(body_aero, [10cosd(alpha), 0.0, 10sind(alpha)])
+
+    for alpha in 22.5:0.5:25.5
+        set_alpha!(alpha)
+        @test solve!(new_solver(), body_aero).solver_status == FEASIBLE
+    end
+
+    solver = new_solver()
+    gamma = nothing
+    for alpha in 30.0:-0.5:10.0
+        set_alpha!(alpha)
+        sol = solve!(solver, body_aero, gamma)
+        @test sol.solver_status == FEASIBLE
+        gamma = copy(sol.gamma_distribution)
+    end
 end
 
 @testset "solve! starts from the circulation it is handed" begin

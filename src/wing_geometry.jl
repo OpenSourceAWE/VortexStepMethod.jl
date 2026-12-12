@@ -869,10 +869,12 @@ body_aero = BodyAerodynamics([wing])   # Create aerodynamics
 ```
 
 # Distribution Methods
-- `LINEAR`: Linear interpolation between sections
-- `COSINE`: Cosine spacing (more panels near tips)
+- `LINEAR`: Equal spacing along the quarter-chord line, also when the section count matches
+- `COSINE`: Cosine spacing (more panels near tips), also when the section count matches
 - `SPLIT_PROVIDED`: Split each unrefined section into sub-panels
-- `UNCHANGED`: 1:1 copy when n_unrefined_sections == n_panels+1
+- `UNCHANGED`: 1:1 copy of the unrefined sections
+
+Distributions other than `LINEAR` and `COSINE` copy the sections when there are n_panels+1.
 
 # Keyword Arguments
 - `recompute_mapping::Bool=true`: Recompute the mapping from refined panels to unrefined sections
@@ -924,24 +926,9 @@ function refine!(wing::AbstractWing{T}; recompute_mapping=true, sort_sections=tr
     n_sections = wing.n_panels + 1
     reuse_aero_data = _can_reuse_prior_refined_polar_data(wing, n_sections)
 
-    if length(wing.refined_sections) == 0
-        if isequal(wing.spanwise_distribution, UNCHANGED) ||
-               length(wing.unrefined_sections) == n_sections
-            copy_sections_to_refined!(wing; reuse_aero_data)
-            if recompute_mapping
-                compute_refined_panel_mapping!(wing)
-                compute_refined_section_interpolation!(wing; reuse_aero_data)
-            end
-            update_non_deformed_sections!(wing)
-            return nothing
-        else
-            wing.refined_sections = Section{T}[Section{T}() for _ in 1:wing.n_panels+1]
-        end
-    end
-
-    # Handle special cases
+    respaced = wing.spanwise_distribution in (LINEAR, COSINE)
     if isequal(wing.spanwise_distribution, UNCHANGED) ||
-            length(wing.unrefined_sections) == n_sections
+            (!respaced && length(wing.unrefined_sections) == n_sections)
         copy_sections_to_refined!(wing; reuse_aero_data)
         if recompute_mapping
             compute_refined_panel_mapping!(wing)
@@ -949,6 +936,9 @@ function refine!(wing::AbstractWing{T}; recompute_mapping=true, sort_sections=tr
         end
         update_non_deformed_sections!(wing)
         return nothing
+    end
+    if isempty(wing.refined_sections)
+        wing.refined_sections = Section{T}[Section{T}() for _ in 1:n_sections]
     end
 
     @debug "Refining aerodynamic mesh from $(length(wing.unrefined_sections)) sections to $n_sections sections."
