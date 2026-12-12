@@ -6,6 +6,54 @@
 
 - `KiteShape` and `kite_sections` generate an LEI kite's section edges from projected area, aspect ratio, arc angle and distribution, taper, leading-edge sweep and twist. `examples/inverse_design.jl` finds the kite geometry for a target polar, and `examples/inverse_design_table.jl` writes the table of sampled kites `docs/src/assets/inverse_design_kites.json.gz`; see the docs page Inverse design.
 - `masure_regression` airfoils `{t, eta, kappa, delta, lambda, phi}` resolve to polars: `resolve_aero_geometry(...; ml_models_dir)` evaluates the Masure Extra-Trees regression (`masure_aero`, `load_masure_model`) in pure Julia, with `phi` (leading-edge tension) as the models' 5th input and `lambda` (camber tension) as their 6th, from models converted once with `scripts/export_masure_models.py`.
+- `VSMSolution` holds everything the removed `solve` dictionary held, filled by every
+  `solve!`: `lift`, `drag`, `side`, `cl`, `cd`, `cs`, `cl_distribution`,
+  `cd_distribution`, `cs_distribution`, `alpha_uncorrected`, `va_ref_vec`, `q_ref`, `rey`,
+  `area_all_panels`, `projected_area`, `wing_span`, `aspect_ratio_projected`,
+  `center_of_pressure` and `panel_cp_locations`. `calc_only_f_and_gamma` skips the
+  projections, span and centers of pressure.
+
+### Changed
+
+- BREAKING: `solve` and `calculate_results` are removed; use `solve!`, which returns the
+  solver's `VSMSolution`. `solve` started every solve handed no circulation from the
+  initial distribution; a `Solver` built with `use_gamma_prev=false` does the same. Keys
+  that became other fields: `Fx`/`Fy`/`Fz` → `force`, `Mx`/`My`/`Mz` → `moment`, `cfx`… → `force_coeffs`, `cmx`… → `moment_coeffs`,
+  `F_distribution` → `f_body_3D`, `M_distribution` → `m_body_3D`, `alpha_at_ac` →
+  `alpha_dist`, `alpha_geometric` → `alpha_geometric_dist`, `Rey` → `rey`.
+- BREAKING: `plot_distribution` and `plot_combined_analysis` take `VSMSolution`s instead of
+  dictionaries. `plot_combined_analysis`, `plot_polars` and `generate_polar_data` solve
+  through `solve!`, so they leave `solver.sol` at their last angle.
+- `correct_aoa` applies to the VSM model only. With LLT, results that came from `solve`
+  move by up to 0.34 % in `cl`, 0.43 % in `cd` and 4.5 % in `cmx`.
+- `center_of_pressure` is `NaN` where the line of action crosses no panel, instead of
+  `nothing` with a warning.
+
+## VortexStepMethod v6.3.1 2026-12-10
+
+### Fixed
+
+- `compute_refined_section_interpolation!` gives mirror-symmetric weights on a mirror-symmetric wing: each refined section is projected onto the nearest unrefined bay instead of matched by arc length from the first tip, which drifted up to 0.18 of a bay on the V3 geometry.
+- The Li/Gaunaa spanwise artificial viscosity is off by default again (`is_with_artificial_viscosity = false`), as it was up to v6.2.0. Switched on, a cold LOOP solve a few degrees past stall can stop converging where it converged before, on wings of 3 to 20 panels alike, and where it converges its forces differ. Default solves give the v6.2.0 results again; `is_with_artificial_viscosity = true` still switches it on.
+- `load_neuralfoil_model` holds a lock while it reads or fills its model cache, so polars built from several tasks at once no longer race on the cache `Dict`; tasks that ask for the same model at the same time get the same object.
+
+## VortexStepMethod v6.3.0 2026-12-07
+
+### Changed
+
+- The Li/Gaunaa spanwise artificial viscosity is on by default (`is_with_artificial_viscosity = true` in `SolverSettings`, which `Solver` now takes its default from). LOOP solves where any panel's lift slope turns negative give different results; the others give the same results 1.3–1.5 times slower. NONLIN solves are unchanged. `is_with_artificial_viscosity = false` restores the previous behaviour, the Python VSM's default.
+- Fixed: `solve!` and `solve` start from a circulation they are handed even when `use_gamma_prev` is false; that setting used to replace it with the initial distribution, so a warm-started sweep restarted every point cold. `use_gamma_prev` now only decides where a solve handed none starts.
+
+## VortexStepMethod v6.2.0 2026-12-07
+
+### Changed
+
+- `plot_polars` is now MakieControlPlots' function, and VortexStepMethod's plotting extension adds a method to it for vectors of solvers and `BodyAerodynamics`, so `using VortexStepMethod, MakieControlPlots` no longer leaves `plot_polars` undefined. Plain `plot_polars(...)` calls keep working when they pass vectors of solvers and of `BodyAerodynamics`, as every example does; tuples no longer match. Calls written `VortexStepMethod.plot_polars(...)` have to become `MakieControlPlots.plot_polars(...)` or plain `plot_polars(...)`, and scripts that load MakieControlPlots with `import` have to switch to `using`. Requires MakieControlPlots 0.1.28.
+
+## VortexStepMethod v6.1.0 2026-10-04
+
+### Added
+
 - `plot_geometry`, `plot_distribution`, `plot_combined_analysis`, `plot_section_polars`,
   `plot_airfoil_fit` and `plot_airfoils` take `show_title=true`; with `false` the title
   is not drawn, and still names the saved file and window.
@@ -14,6 +62,10 @@
 
 ### Fixed
 
+- A refined panel exactly between two unrefined sections maps to the one farther from
+  the middle of the span, so a mirror-symmetric wing maps mirror panels to mirror
+  sections; the first section in order used to win, which puts both midway panels of a
+  three-section wing on the same side.
 - The docs define the body frame as KiteUtils' `KA` frame: x from LE to TE, y towards
   the right tip, z = x × y up. The separate `KB` definition, whose `Z = Y × X` pointed
   down, is gone; the solver's frame is unchanged. CL, CD and CS are documented as

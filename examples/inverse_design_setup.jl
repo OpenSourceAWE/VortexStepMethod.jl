@@ -130,12 +130,13 @@ circulation; NaN where VSM does not converge.
 """
 function kite_polar(wing)
     body = BodyAerodynamics([wing])
-    solver = Solver(wing.n_panels, wing.n_unrefined_sections; aerodynamic_model_type=VSM)
+    solver = Solver(wing.n_panels, wing.n_unrefined_sections; aerodynamic_model_type=VSM,
+                    use_gamma_prev=false)
     cl = fill(NaN, length(ALPHA))
     cd = fill(NaN, length(ALPHA))
     for (i, alpha) in enumerate(deg2rad.(ALPHA))
         set_va!(body, apparent_wind(alpha, 0.0, VA))
-        cfx, _, cfz = solve!(solver, body, nothing).force_coeffs
+        cfx, _, cfz = solve!(solver, body).force_coeffs
         solver.lr.converged || continue
         cl[i] = cfz * cos(alpha) - cfx * sin(alpha)
         cd[i] = cfx * cos(alpha) + cfz * sin(alpha)

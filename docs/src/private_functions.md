@@ -72,6 +72,9 @@ flow_curvature_cm
 spanwise_flow_drag
 panel_force_directions
 prescribed_va_directions
+analysis_fields!
+find_center_of_pressure!
+compute_panel_center_of_pressures!
 panel_moment
 panel_couple_force
 panel_loads
@@ -106,6 +109,8 @@ unrefined_section_range
 panel_range
 deform!
 compute_refined_panel_mapping!
+section_centre_dist2
+section_span_position
 compute_refined_section_interpolation!
 copy_sections
 copy_sections_to_refined!

@@ -12,7 +12,7 @@ using Measures
 using LaTeXStrings
 using NonlinearSolve
 using SciMLBase
-import NonlinearSolve: solve, solve!
+import NonlinearSolve: solve!
 using Interpolations
 using Parameters
 using Printf: @sprintf
@@ -32,10 +32,9 @@ export airfoil_solver, alpha_range, delta_range, reynolds, rotation_matrix
 export slice_args, preview_args
 export ObjWing, Section, Wing, refine!, reinit!
 export BodyAerodynamics
-export Solver, VSMSolution, linearize, solve, solve!, solve_base!, calc_forces!
+export Solver, VSMSolution, linearize, solve!, solve_base!, calc_forces!
 export stability_derivatives, trim_angle
 export SolveFailure
-export calculate_results
 export add_section!, apparent_wind, set_va!, section_pitch_rate
 export calculate_projected_area, calculate_span
 export KiteShape, kite_sections
@@ -55,7 +54,7 @@ export load_polar_data
 export SectionAero, section_surface, read_section_aero
 
 export plot_combined_analysis, plot_distribution, plot_geometry, plot_polar_data,
-    plot_polars, plot_section_polars, save_plot, show_plot
+    plot_section_polars, save_plot, show_plot
 
 # Plotting functions live in the `VortexStepMethodMakieExt` extension, loaded once a
 # Makie backend (`GLMakie` or `CairoMakie`) and `MakieControlPlots` are available. The
@@ -89,7 +88,7 @@ Plot spanwise distributions of aerodynamic properties.
 
 # Arguments
 - `y_coordinates_list`: list of spanwise coordinate arrays
-- `results_list`: list of result dictionaries from [`solve!`](@ref)
+- `results_list`: list of [`VSMSolution`](@ref)s from [`solve!`](@ref)
 - `label_list`: list of labels for each result
 
 # Keyword arguments
@@ -102,33 +101,6 @@ Plot spanwise distributions of aerodynamic properties.
 - `show_title`: draw the title; it names the saved file either way (default: `true`)
 """
 function plot_distribution end
-
-"""
-    plot_polars(solver_list, body_aero_list, label_list; kwargs...)
-
-Plot polar data comparing different solvers and configurations.
-
-# Arguments
-- `solver_list`: list of aerodynamic solvers
-- `body_aero_list`: list of [`BodyAerodynamics`](@ref) objects
-- `label_list`: list of labels for each configuration
-
-# Keyword arguments
-- `literature_path_list`: optional paths to literature data CSV files (default: `String[]`)
-- `angle_range`: range of angles to analyze in degrees (default: `range(0, 20, 2)`)
-- `angle_type`: `"angle_of_attack"` or `"side_slip"` (default: `"angle_of_attack"`)
-- `angle_of_attack`: AoA for the polar sweep (default: `0.0`) [°]
-- `side_slip`: side slip angle (default: `0.0`) [°]
-- `va`: apparent wind speed (default: `10.0`) [m/s]
-- `title`: plot title (default: `"polar"`)
-- `data_type`: file extension for saving (default: `".png"`)
-- `save_path`: path to save plots (default: `nothing`)
-- `is_save`: whether to save (default: `true`)
-- `is_show`: whether to display (default: `true`)
-- `use_tex`: use external `pdflatex` for rendering (default: `false`; ignored by Makie)
-- `cl_over_cd`: plot CL/CD vs angle instead of CL vs CD (default: `true`)
-"""
-function plot_polars end
 
 """
     plot_polar_data(body_aero::BodyAerodynamics; kwargs...)
@@ -149,13 +121,12 @@ function plot_polar_data end
 """
     plot_combined_analysis(solver, body_aero, results; kwargs...)
 
-Create a combined analysis by calling `plot_geometry`, `plot_distribution`, and `plot_polars`
-in sequence.
+Draw the geometry, the spanwise distributions and the polars in one figure.
 
 # Arguments
 - `solver`: solver or vector of solvers
 - `body_aero`: [`BodyAerodynamics`](@ref) object or vector thereof
-- `results`: results dictionary (or vector) from [`solve!`](@ref)
+- `results`: [`VSMSolution`](@ref) (or vector of them) from [`solve!`](@ref)
 
 # Keyword arguments
 - `solver_label`: label string for the solver (backward-compatible alias for `labels`)

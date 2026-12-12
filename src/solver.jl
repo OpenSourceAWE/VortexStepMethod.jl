@@ -24,6 +24,25 @@ Struct for storing the solution of the [`solve!`](@ref) function. Must contain a
 - moment::MVec3: Aerodynamic moments [Mx, My, Mz] around the reference point [Nm]
 - force_coeffs::MVec3: Aerodynamic force coefficients [CFx, CFy, CFz] [-]
 - `moment_coeffs`::MVec3: Aerodynamic moment coefficients [CMx, CMy, CMz] [-]
+- `lift`, `drag`, `side`¹: Total force along the lift, drag and side directions of the
+  reference inflow `va_ref_vec` [N]
+- `cl`, `cd`, `cs`¹: `lift`, `drag` and `side` divided by `q_ref * projected_area` [-]
+- `cl_distribution`, `cd_distribution`, `cs_distribution`¹::Vector{Float64}: Panel force
+  along the lift, drag and side directions of the panel's own inflow, divided by its
+  dynamic pressure and area [-], `NaN` on a panel without inflow; unlike `cl_dist` and
+  `cd_dist`, these include every force term
+- `alpha_uncorrected`::Vector{Float64}: Angle of attack of each panel at its evaluation
+  point, before the aerodynamic-center correction [rad]
+- `va_ref_vec`::MVec3: Area-weighted reference inflow velocity [m/s]
+- `q_ref`: Dynamic pressure of `va_ref_vec` [Pa]
+- `rey`: Reynolds number of `va_ref_vec` on the reference chord [-]
+- `area_all_panels`: Sum of the panel areas [m²]
+- `projected_area`: Projected area of the body [m²]
+- `wing_span`¹: Span along the first wing's spanwise direction [m]
+- `aspect_ratio_projected`¹: `wing_span^2 / projected_area` [-]
+- `center_of_pressure`¹::MVec3: Point where the line of action of `force` crosses a
+  panel, `NaN` where it crosses none [m]
+- `panel_cp_locations`¹::Vector{MVec3}: Center of pressure of each panel [m]
 - `moment_dist`::Vector{Float64}: Pitching moments around the spanwise vector of each panel. [Nm]
 - `moment_coeff_dist`::Vector{Float64}: Pitching moment coefficient around the spanwise vector of each panel. [-]
 - `moment_unrefined_dist`::MVector{U, Float64}: Averaged moments for unrefined sections [Nm]
@@ -33,10 +52,11 @@ Struct for storing the solution of the [`solve!`](@ref) function. Must contain a
 - `moment_coeff_unrefined_dist`::MVector{U, Float64}: Summed `moment_frac`-referenced pitching-moment coefficient per unrefined section [-]
 - `alpha_unrefined_dist`::MVector{U, Float64}: Averaged angles of attack for unrefined sections [rad]
 - `solver_status`::SolverStatus: enum, see [`SolverStatus`](@ref)
+
+¹ Kept at its last value when the solver's `calc_only_f_and_gamma` is set.
 """
 @with_kw mutable struct VSMSolution{P, U, T}
     ### private vectors of solve_base!
-    _x_airf_dist::Matrix{T} = zeros(T, P, 3)
     _y_airf_dist::Matrix{T} = zeros(T, P, 3)
     _z_airf_dist::Matrix{T} = zeros(T, P, 3)
     va_vec_dist::Matrix{T} = zeros(T, P, 3)
@@ -59,8 +79,25 @@ Struct for storing the solution of the [`solve!`](@ref) function. Must contain a
     moment::MVector{3, T} = zeros(MVector{3, T})
     force_coeffs::MVector{3, T} = zeros(MVector{3, T})
     moment_coeffs::MVector{3, T} = zeros(MVector{3, T})
-    center_of_pressure::Union{Nothing, MVector{3, T}} = nothing
-    panel_cp_locations::Vector{MVector{3, T}} = MVector{3, T}[]
+    lift::T = zero(T)
+    drag::T = zero(T)
+    side::T = zero(T)
+    cl::T = zero(T)
+    cd::T = zero(T)
+    cs::T = zero(T)
+    cl_distribution::Vector{T} = zeros(T, P)
+    cd_distribution::Vector{T} = zeros(T, P)
+    cs_distribution::Vector{T} = zeros(T, P)
+    alpha_uncorrected::Vector{T} = zeros(T, P)
+    va_ref_vec::MVector{3, T} = zeros(MVector{3, T})
+    q_ref::T = zero(T)
+    rey::T = zero(T)
+    area_all_panels::T = zero(T)
+    projected_area::T = zero(T)
+    wing_span::T = zero(T)
+    aspect_ratio_projected::T = zero(T)
+    center_of_pressure::MVector{3, T} = zeros(MVector{3, T})
+    panel_cp_locations::Vector{MVector{3, T}} = [zeros(MVector{3, T}) for _ in 1:P]
     moment_dist::MVector{P, T} = zeros(MVector{P, T})
     moment_coeff_dist::MVector{P, T} = zeros(MVector{P, T})
     moment_unrefined_dist::MVector{U, T} = zeros(MVector{U, T})
@@ -88,6 +125,15 @@ end
     v_span_dist::MVector{P, T}       = zeros(MVector{P, T})
 end
 
+# Work buffers of the artificial viscosity, sized once per solver.
+@with_kw struct ViscosityBuffers{P, T}
+    laplacian::Matrix{T}        = build_spanwise_laplacian!(zeros(T, P, P), P)
+    viscosity_matrix::Matrix{T} = zeros(T, P, P)
+    lift_slope::Vector{T}       = zeros(T, P)
+    mu_dist::Vector{T}          = zeros(T, P)
+    gamma_target::Vector{T}     = zeros(T, P)
+end
+
 @with_kw struct BaseResult{P, T}
     va_dist::MVector{P, T} = zeros(MVector{P, T})
     va_unit_dist::Matrix{T} = zeros(T, P, 3)
@@ -108,7 +154,7 @@ end
 """
     Solver
 
-Main solver structure for the Vortex Step Method.See also: [`solve`](@ref)
+Main solver structure for the Vortex Step Method. See also: [`solve!`](@ref)
 
 # Attributes
 
@@ -121,18 +167,22 @@ Main solver structure for the Vortex Step Method.See also: [`solve`](@ref)
 - `relaxation_factor`::Float64 = 0.03: Relaxation factor for convergence 
 
 ## Artificial viscosity settings
-- `is_with_artificial_viscosity`::Bool = false: Enable the Li/Gaunaa spanwise artificial
-    viscosity (TORQUE 2026) for post-stall stabilization in the LOOP solver
+- `is_with_artificial_viscosity`::Bool = false: Apply the Li/Gaunaa spanwise artificial
+    viscosity (TORQUE 2026) to post-stall panels in the LOOP solver
 - `artificial_viscosity_factor`::Float64 = 0.035: Coefficient k in the viscosity scaling
     (the conservative envelope from the paper)
 
+Both default to their [`SolverSettings`](@ref) values.
+
 ## Additional settings
 - `type_initial_gamma_distribution`::InitialGammaDistribution = ZEROS: see: [`InitialGammaDistribution`](@ref)
-- `use_gamma_prev`::Bool = true: reuse provided previous gamma as initial guess when available
+- `use_gamma_prev`::Bool = true: start a solve handed no circulation from the previous
+    solve's circulation
 - `core_radius_fraction`::Float64 = 0.05: Bound vortex core cut-off, as a fraction of the
     filament length, following Damiani et al. (2019)
 - mu::Float64 = 1.81e-5: Dynamic viscosity [N·s/m²]
-- `is_only_f_and_gamma_output`::Bool = false: Whether to only output f and gamma
+- `is_only_f_and_gamma_output`::Bool = false: Whether `solve!` skips the fields of
+  [`VSMSolution`](@ref) that only analysis reads, see [`SolverSettings`](@ref)
 - `flow_curvature`::Bool = false: Add the thin-airfoil pitch-rate moment
     increment `-(π/4) q̂` to each section, see: [`flow_curvature_cm`](@ref)
 - `is_with_viscous_drag_correction`::Bool = false: Add the spanwise-flow viscous drag
@@ -163,8 +213,8 @@ sol::VSMSolution = VSMSolution(): The result of calling [`solve!`](@ref)
     nonlin_ipiv::Vector{LinearAlgebra.BlasInt} = zeros(LinearAlgebra.BlasInt, P)
 
     # Li/Gaunaa spanwise artificial viscosity (TORQUE 2026) settings
-    is_with_artificial_viscosity::Bool = false
-    artificial_viscosity_factor::T = T(0.035)
+    is_with_artificial_viscosity::Bool = SolverSettings().is_with_artificial_viscosity
+    artificial_viscosity_factor::T = T(SolverSettings().artificial_viscosity_factor)
 
     # Additional settings
     type_initial_gamma_distribution::InitialGammaDistribution = ZEROS
@@ -181,6 +231,7 @@ sol::VSMSolution = VSMSolution(): The result of calling [`solve!`](@ref)
     # Intermediate results
     lr::LoopResult{P, T} = LoopResult{P, T}()
     br::BaseResult{P, T} = BaseResult{P, T}()
+    viscosity::ViscosityBuffers{P, T} = ViscosityBuffers{P, T}()
     cache::Vector{PreallocationTools.LazyBufferCache{typeof(identity), typeof(identity)}} = [LazyBufferCache() for _ in 1:8]
     cache_base::Vector{PreallocationTools.LazyBufferCache{typeof(identity), typeof(identity)}}  = [LazyBufferCache()]
     cache_lin::Vector{PreallocationTools.LazyBufferCache{typeof(identity), typeof(identity)}} = [LazyBufferCache() for _ in 1:4]
@@ -290,18 +341,19 @@ finite_full(x::ForwardDiff.Dual) =
     isfinite(ForwardDiff.value(x)) && all(isfinite, ForwardDiff.partials(x))
 
 """
-    solve!(solver::Solver, body_aero::BodyAerodynamics, gamma_distribution=solver.sol.gamma_distribution; 
+    solve!(solver::Solver, body_aero::BodyAerodynamics, gamma_distribution=nothing; 
           log=false, reference_point=solver.reference_point, moment_frac=0.1,
           throw_on_fail=false)
 
 Main solving routine for the aerodynamic model. Reference point is in the kite aero body
-(KA) frame. This version is modifying the `solver.sol` struct and is faster than the
-`solve` function which returns a dictionary.
+(KA) frame. Fills and returns `solver.sol`.
 
 # Arguments:
 - solver::Solver: The solver to use, could be a VSM or LLT solver. See: [`Solver`](@ref)
 - body_aero::BodyAerodynamics: The aerodynamic body. See: [`BodyAerodynamics`](@ref)
-- gamma_distribution: Initial circulation vector or nothing; Length: Number of segments. [m²/s]
+- gamma_distribution: Initial circulation vector, or `nothing` to start from the previous
+  solve's circulation (`solver.use_gamma_prev`) or else the configured initial
+  distribution; Length: Number of segments. [m²/s]
 
 # Keyword Arguments:
 - log=false: If true, print the number of iterations and other info.
@@ -314,11 +366,13 @@ Main solving routine for the aerodynamic model. Reference point is in the kite a
 The solution of type [`VSMSolution`](@ref), whose `solver_status` is `FAILURE` when the
 circulation loop missed the solver's tolerances.
 """
-function solve!(solver::Solver{P, U, T}, body_aero::BodyAerodynamics, gamma_distribution=solver.sol.gamma_distribution;
+function solve!(solver::Solver{P, U, T}, body_aero::BodyAerodynamics, gamma_distribution=nothing;
         log=false, reference_point=solver.reference_point, moment_frac=0.1,
         throw_on_fail=false) where {P, U, T}
 
-    # calculate intermediate result
+    if isnothing(gamma_distribution) && solver.use_gamma_prev
+        gamma_distribution = solver.sol.gamma_distribution
+    end
     solve_base!(solver, body_aero, gamma_distribution; log)
     gamma_new = solver.lr.gamma_new
     if !isnothing(solver.sol.gamma_distribution)
@@ -446,7 +500,8 @@ function calc_forces!(solver::Solver{P, U, T}, body_aero::BodyAerodynamics;
     end
 
     # Python parity: normalize with area-weighted reference velocity for distributed inflow.
-    va_ref_vec = _compute_reference_velocity_from_distribution(
+    va_ref_vec = solver.sol.va_ref_vec
+    va_ref_vec .= _compute_reference_velocity_from_distribution(
         solver.sol.va_vec_dist,
         length(panels),
         panel_areas
@@ -454,6 +509,8 @@ function calc_forces!(solver::Solver{P, U, T}, body_aero::BodyAerodynamics;
     va_ref = norm(va_ref_vec)
     va_ref > 0.0 || throw(ArgumentError("Reference freestream magnitude must be positive."))
     q_ref = 0.5 * density * va_ref^2
+    solver.sol.q_ref = q_ref
+    solver.sol.rey = density * va_ref * c_ref / solver.mu
     moment_coeff_dist .= moment_dist ./ (q_ref * projected_area * c_ref)
 
     # Only compute unrefined arrays if there are unrefined sections
@@ -551,9 +608,11 @@ function calc_forces!(solver::Solver{P, U, T}, body_aero::BodyAerodynamics;
     end
     solver.sol.force_coeffs .= solver.sol.force ./ (q_ref * projected_area)
     solver.sol.moment_coeffs .= solver.sol.moment ./ (q_ref * projected_area * c_ref)
-    # Keep solve! fast: center-of-pressure is only computed in solve() dictionary path.
-    solver.sol.center_of_pressure = nothing
-    empty!(solver.sol.panel_cp_locations)
+    solver.sol.alpha_uncorrected .= alpha_dist
+    solver.sol.area_all_panels = area_all_panels
+    solver.sol.projected_area = projected_area
+    solver.is_only_f_and_gamma_output ||
+        analysis_fields!(solver.sol, body_aero, density, reference_point)
     if converged
         # TODO: Check if the result if feasible if converged
         solver.sol.solver_status = FEASIBLE
@@ -565,60 +624,56 @@ function calc_forces!(solver::Solver{P, U, T}, body_aero::BodyAerodynamics;
 end
 
 """
-    solve(solver::Solver, body_aero::BodyAerodynamics, gamma_distribution=nothing; 
-          log=false, reference_point=solver.reference_point)
+    analysis_fields!(sol::VSMSolution, body_aero::BodyAerodynamics, density,
+                     reference_point)
 
-Main solving routine for the aerodynamic model. Reference point is in the kite aero body
-(KA) frame.
-See also: [`solve!`](@ref)
-
-# Arguments:
-- solver::Solver: The solver to use, could be a VSM or LLT solver. See: [`Solver`](@ref)
-- body_aero::BodyAerodynamics: The aerodynamic body. See: [`BodyAerodynamics`](@ref)
-- gamma_distribution: Initial circulation vector or nothing; Length: Number of segments. [m²/s]
-
-# Keyword Arguments:
-- log=false: If true, print the number of iterations and other info.
-- reference_point=solver.reference_point
-
-# Returns
-A dictionary with the results.
+Fill the fields of `sol` that `calc_only_f_and_gamma` skips: `wing_span`,
+`aspect_ratio_projected`, both centers of pressure, and `lift`, `drag`, `side`, `cl`, `cd`,
+`cs` and their `_distribution`s, which project the panel forces `sol.f_body_3D` on the
+lift, drag and side directions of the reference inflow `sol.va_ref_vec` and of each
+panel's own inflow.
 """
-function solve(solver::Solver, body_aero::BodyAerodynamics, gamma_distribution=nothing; 
-    log=false, reference_point=solver.reference_point)
-    reference_point_checked = check_reference_point(reference_point)
-    # calculate intermediate result
-    solve_base!(solver, body_aero, gamma_distribution; log)
+function analysis_fields!(sol::VSMSolution, body_aero::BodyAerodynamics, density,
+        reference_point)
+    reference_spanwise = SVector{3}(body_aero.wings[1].spanwise_direction)
+    sol.wing_span = calculate_span(body_aero.wings, reference_spanwise)
+    sol.aspect_ratio_projected = sol.wing_span^2 / sol.projected_area
+    find_center_of_pressure!(sol.center_of_pressure, body_aero, sol.force, sol.moment,
+        reference_point)
+    compute_panel_center_of_pressures!(sol.panel_cp_locations, body_aero, sol.f_body_3D,
+        sol.m_body_3D, reference_point)
+    va_ref = SVector{3}(sol.va_ref_vec)
+    va_ref_unit = va_ref / norm(va_ref)
+    reference_dirs = prescribed_va_directions(va_ref, reference_spanwise)
+    lift = drag = side = zero(sol.q_ref)
+    for (wing_idx, wing) in enumerate(body_aero.wings)
+        spanwise_unit = SVector{3}(wing.spanwise_direction)
+        for i in panel_range(body_aero, wing_idx)
+            force = SVector{3}(sol.f_body_3D[1, i], sol.f_body_3D[2, i],
+                sol.f_body_3D[3, i])
+            panel_va = SVector{3}(sol.va_vec_dist[i, 1], sol.va_vec_dist[i, 2],
+                sol.va_vec_dist[i, 3])
+            va_panel = norm(panel_va)
+            panel_drag = dot(force, panel_va) / va_panel
+            wing_dirs = prescribed_va_directions(panel_va, spanwise_unit)
+            body_dirs = prescribed_va_directions(panel_va, reference_spanwise)
 
-    # Calculate final results as dictionary
-    results = calculate_results(
-        body_aero,
-        solver.lr.gamma_new,
-        reference_point_checked,
-        solver.density,
-        solver.core_radius_fraction,
-        solver.mu,
-        solver.lr.alpha_dist,
-        solver.lr.v_rel_dist,
-        solver.sol._chord_dist,
-        solver.sol._x_airf_dist,
-        solver.sol._z_airf_dist,
-        solver.sol.va_vec_dist,
-        solver.br.va_dist,
-        solver.br.va_unit_dist,
-        body_aero.panels,
-        solver.is_only_f_and_gamma_output;
-        correct_aoa=solver.correct_aoa,
-        flow_curvature=solver.flow_curvature,
-        is_with_viscous_drag_correction=solver.is_with_viscous_drag_correction,
-        is_with_attached_trailed_force=solver.is_with_attached_trailed_force,
-        v_span_dist=solver.lr.v_span_dist,
-    )
-    # Attach geometric AoA (already computed in calculate_results) to solver.sol
-    if haskey(results, "alpha_geometric")
-        solver.sol.alpha_geometric_dist .= results["alpha_geometric"]
+            lift += dot(force, body_dirs.dir_lift) *
+                dot(body_dirs.dir_lift, reference_dirs.dir_lift)
+            drag += panel_drag * dot(panel_va, va_ref_unit) / va_panel
+            side += dot(force, body_dirs.dir_side) *
+                dot(body_dirs.dir_side, reference_dirs.dir_side)
+
+            q_area = dynamic_pressure(density, density, va_panel) * sol.panel_area_dist[i]
+            sol.cl_distribution[i] = dot(force, wing_dirs.dir_lift) / q_area
+            sol.cd_distribution[i] = panel_drag / q_area
+            sol.cs_distribution[i] = dot(force, wing_dirs.dir_side) / q_area
+        end
     end
-    return results
+    q_area_ref = sol.q_ref * sol.projected_area
+    sol.lift, sol.drag, sol.side = lift, drag, side
+    sol.cl, sol.cd, sol.cs = lift / q_area_ref, drag / q_area_ref, side / q_area_ref
+    return nothing
 end
 
 @inline @inbounds function calc_norm_dist!(va_dist, va_vec_dist)
@@ -650,10 +705,10 @@ end
 
 Converge the circulation distribution and leave it in `solver.lr.gamma_new`, without
 turning it into forces. Fills the solver's panel arrays, builds the AIC matrices,
-starts from `gamma_distribution` (or an elliptical/zero guess when it is `nothing` or
-`solver.use_gamma_prev` is false) and iterates; a `LOOP` solver that fails to converge
-retries once with half the relaxation factor. The circulation half of [`solve!`](@ref),
-paired with [`calc_forces!`](@ref). Returns `nothing`.
+starts from `gamma_distribution` (or an elliptical/zero guess when it is `nothing`) and
+iterates; a `LOOP` solver that fails to converge retries once with half the relaxation
+factor. The circulation half of [`solve!`](@ref), paired with [`calc_forces!`](@ref).
+Returns `nothing`.
 """
 function solve_base!(solver::Solver{P, U, T}, body_aero::BodyAerodynamics, gamma_distribution=nothing;
                log=false) where {P, U, T}
@@ -669,7 +724,6 @@ function solve_base!(solver::Solver{P, U, T}, body_aero::BodyAerodynamics, gamma
     relaxation_factor = solver.relaxation_factor
     
     # Clear arrays
-    solver.sol._x_airf_dist .= 0
     solver.sol._y_airf_dist .= 0
     solver.sol._z_airf_dist .= 0
     solver.sol.va_vec_dist .= 0
@@ -678,7 +732,6 @@ function solve_base!(solver::Solver{P, U, T}, body_aero::BodyAerodynamics, gamma
     # Fill arrays from panels
     for (i, panel) in enumerate(panels)
         @inbounds for k in 1:3
-            solver.sol._x_airf_dist[i, k] = panel.x_airf[k]
             solver.sol._y_airf_dist[i, k] = panel.y_airf[k]
             solver.sol._z_airf_dist[i, k] = panel.z_airf[k]
             solver.sol.va_vec_dist[i, k] = panel.va_vec[k]
@@ -702,10 +755,7 @@ function solve_base!(solver::Solver{P, U, T}, body_aero::BodyAerodynamics, gamma
 
     # Initialize gamma distribution
     gamma_initial = solver.cache_base[1][solver.sol._chord_dist]
-    if isnothing(gamma_distribution) || !solver.use_gamma_prev
-        if !isnothing(gamma_distribution) && !solver.use_gamma_prev
-            @debug "Ignoring provided gamma_distribution because use_gamma_prev=false"
-        end
+    if isnothing(gamma_distribution)
         if solver.type_initial_gamma_distribution == ELLIPTIC
             calculate_circulation_distribution_elliptical_wing(gamma_initial, body_aero)
         else
@@ -849,20 +899,20 @@ function local_lift_slope!(slopes, panels, alpha_dist, delta=deg2rad(0.5))
 end
 
 """
-    apply_artificial_viscosity!(gamma, panels, alpha_dist, laplacian, viscosity_matrix,
-                                lift_slope, mu_dist, gamma_target, planform_area, factor)
+    apply_artificial_viscosity!(gamma, buffers::ViscosityBuffers, panels, alpha_dist,
+                                planform_area, factor)
 
 Apply one implicit Li/Gaunaa artificial-viscosity step to `gamma` in place and return
 `true` when it fired. The per-panel viscosity is
 `mu_i = max(0, -factor * planform_area * Cl'_i / width_i^2)`, with the local lift slope
-`Cl'_i` from [`local_lift_slope!`](@ref) evaluated at `alpha_dist`. When any panel is
-post-stall (`mu_i > 0`), `gamma` is replaced by the solution of
-`(I - diag(mu) L) gamma = gamma`, with `L` the spanwise Laplacian in `laplacian`
-(see [`build_spanwise_laplacian!`](@ref)); otherwise `gamma` is left unchanged. The
-remaining arguments are preallocated work buffers reused across iterations.
+`Cl'_i` from [`local_lift_slope!`](@ref) evaluated at `alpha_dist`. When any panel has a
+negative local slope (`mu_i > 0`), `gamma` is replaced by the solution of
+`(I - diag(mu) L) gamma = gamma`, with `L` the spanwise Laplacian of `buffers`
+(see [`build_spanwise_laplacian!`](@ref)); otherwise `gamma` is left unchanged.
 """
-function apply_artificial_viscosity!(gamma, panels, alpha_dist, laplacian, viscosity_matrix,
-        lift_slope, mu_dist, gamma_target, planform_area, factor)
+function apply_artificial_viscosity!(gamma, buffers::ViscosityBuffers, panels, alpha_dist,
+        planform_area, factor)
+    (; laplacian, viscosity_matrix, lift_slope, mu_dist, gamma_target) = buffers
     n_panels = length(panels)
     local_lift_slope!(lift_slope, panels, alpha_dist)
     any_stalled = false
@@ -897,9 +947,8 @@ Jacobian, backtracked until it reduces the residual.
 When `solver.is_with_artificial_viscosity` is set, the LOOP solver replaces the
 explicit target `F(gamma)` with the implicit Li/Gaunaa solution
 `(I - diag(mu) L) gamma = F(gamma)` before relaxation, stabilizing post-stall
-distributions. The Python reference gates this on precomputed per-panel stall
-angles; here the polar is an interpolation object, so the expensive linear solve
-is gated on `any(mu > 0)` instead, which is behaviourally identical.
+distributions. It fires where any panel's local lift slope is negative, see
+[`apply_artificial_viscosity!`](@ref).
 """
 function gamma_loop!(
     solver::Solver{P, U, T},
@@ -1028,20 +1077,7 @@ function gamma_loop!(
     end
 
     if solver.solver_type == LOOP
-        # Work buffers allocated once: the geometry is frozen during iteration.
-        use_viscosity = solver.is_with_artificial_viscosity
-        laplacian        = use_viscosity ? zeros(T, n_panels, n_panels) : zeros(T, 0, 0)
-        viscosity_matrix = use_viscosity ? zeros(T, n_panels, n_panels) : zeros(T, 0, 0)
-        lift_slope       = use_viscosity ? zeros(T, n_panels) : zeros(T, 0)
-        mu_dist          = use_viscosity ? zeros(T, n_panels) : zeros(T, 0)
-        gamma_target     = use_viscosity ? zeros(T, n_panels) : zeros(T, 0)
-        planform_area    = zero(T)
-        if use_viscosity
-            build_spanwise_laplacian!(laplacian, n_panels)
-            @inbounds for i in 1:n_panels
-                planform_area += panels[i].width * chord_dist[i]
-            end
-        end
+        planform_area = sum(i -> panels[i].width * chord_dist[i], 1:n_panels)
 
         function f_loop!(gamma_new, gamma)
             gamma .= gamma_new
@@ -1068,13 +1104,9 @@ function gamma_loop!(
                 cl_dist,
                 chord_dist,
             )
-            # Gate the linear solve on any(mu > 0): fires exactly in post-stall.
-            if use_viscosity
-                apply_artificial_viscosity!(
-                    gamma_new, panels, solver.lr.alpha_dist, laplacian,
-                    viscosity_matrix, lift_slope, mu_dist, gamma_target,
-                    planform_area, solver.artificial_viscosity_factor,
-                )
+            if solver.is_with_artificial_viscosity
+                apply_artificial_viscosity!(gamma_new, solver.viscosity, panels,
+                    solver.lr.alpha_dist, planform_area, solver.artificial_viscosity_factor)
             end
 
             @. gamma_new = (1 - relaxation_factor) * gamma + relaxation_factor * gamma_new

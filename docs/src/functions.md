@@ -101,22 +101,20 @@ CurrentModule = VortexStepMethod
 set_va!
 apparent_wind
 section_pitch_rate
-solve
 solve!
 solve_base!
 reinit!(body_aero::BodyAerodynamics{P, W, T}) where {P, W, T}
 linearize
 stability_derivatives
 trim_angle
-calculate_results
 ```
 
 ## Main Plotting Functions
-The plotting functions are implemented as [package extensions](https://pkgdocs.julialang.org/v1.11/creating-packages/#Conditional-loading-of-code-in-packages-(Extensions)). They are available once a Makie backend (`GLMakie` or `CairoMakie`) and `MakieControlPlots` are loaded before `VortexStepMethod`. The examples use `GLMakie`.
+The plotting functions are implemented as [package extensions](https://pkgdocs.julialang.org/v1.11/creating-packages/#Conditional-loading-of-code-in-packages-(Extensions)). They are available once a Makie backend (`GLMakie` or `CairoMakie`) and `MakieControlPlots` are loaded before `VortexStepMethod`. The examples use `GLMakie`. Load MakieControlPlots with `using`: `plot_polars` is its function, to which VortexStepMethod adds a method for its solvers and wings.
 ```@docs
 plot_geometry
 plot_distribution
-plot_polars
+Main.MakieControlPlots.plot_polars(::AbstractVector{<:Solver}, ::AbstractVector{<:BodyAerodynamics}, ::Any)
 plot_polar_data
 plot_combined_analysis
 plot_section_polars

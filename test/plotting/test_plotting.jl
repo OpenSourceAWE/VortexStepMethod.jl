@@ -14,6 +14,7 @@ module FakeMakieReturnsOtherModule
     current_backend() = Base
 end
 using CairoMakie
+import GLMakie
 using MakieControlPlots
 # MakieControlPlots activates GLMakie on load; force CairoMakie so headless
 # figure saving uses the software backend.
@@ -102,8 +103,8 @@ end
         aerodynamic_model_type=LLT)
 
     # Solve the VSM and LLT
-    results_vsm = solve(vsm_solver, body_aero)
-    results_llt = solve(llt_solver, body_aero)
+    results_vsm = solve!(vsm_solver, body_aero)
+    results_llt = solve!(llt_solver, body_aero)
 
     # Plot spanwise distributions
     y_coordinates = [panel.aero_center[2]
@@ -117,6 +118,16 @@ end
         is_show=false
     )
     @test fig isa Figure
+
+    @testset "loaded together, VortexStepMethod and MakieControlPlots clash in no name" begin
+        user = Module()
+        Core.eval(user, :(using VortexStepMethod, MakieControlPlots))
+        @test all(name -> isdefined(user, name), names(VortexStepMethod))
+        @test Core.eval(user, :(plot_polars([$vsm_solver], [$body_aero], ["VSM"];
+            angle_range=[0.0, 5.0], is_save=false, is_show=false))) isa Figure
+        @test Core.eval(user, :(plot_polars((alpha=[0.0, 4.0], cl=[0.1, 0.5])))) isa
+              MakieControlPlots.PlotX
+    end
 
     # Plot polar curves
     va = 20.0
@@ -561,9 +572,16 @@ section_polar_curves(plt, curve) = Tuple(channel[curve] for channel in plt.Y)
     end
 
     @testset "is_save writes section_polars.png" begin
+        # Saving shows the plot first; shown under CairoMakie it waits on an image viewer.
+        GLMakie.activate!()
         save_dir = mktempdir()
-        plot_section_polars(inviscid; panels=1, alphas, is_show=false, is_save=true,
-                            save_path=save_dir)
+        try
+            plot_section_polars(inviscid; panels=1, alphas, is_show=false, is_save=true,
+                                save_path=save_dir)
+        finally
+            GLMakie.closeall()
+            CairoMakie.activate!()
+        end
         @test isfile(joinpath(save_dir, "section_polars.png"))
     end
 end
