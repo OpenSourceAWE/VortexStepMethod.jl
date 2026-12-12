@@ -22,6 +22,8 @@ Struct for storing the solution of the [`solve!`](@ref) function. Must contain a
 - `f_attached_trailed`::Matrix{Float64}: Part of `f_body_3D` from
     [`attached_trailed_loads!`](@ref) [N]
 - `gamma_distribution`::Union{Nothing, Vector{Float64}}: Vector containing the panel circulations.
+- `gamma_converged`::Union{Nothing, Vector{Float64}}: `gamma_distribution` of the last solve
+    that converged, kept when a solve misses; `nothing` before the first one [m²/s]
 - force::MVec3: Aerodynamic force vector in the KA frame [N]
 - moment::MVec3: Aerodynamic moments [Mx, My, Mz] around the reference point [Nm]
 - force_coeffs::MVec3: Aerodynamic force coefficients [CFx, CFy, CFz] [-]
@@ -83,6 +85,7 @@ Struct for storing the solution of the [`solve!`](@ref) function. Must contain a
     m_body_3D::Matrix{T} = zeros(T, 3, P)
     f_attached_trailed::Matrix{T} = zeros(T, 3, P)
     gamma_distribution::Union{Nothing, Vector{T}} = nothing
+    gamma_converged::Union{Nothing, Vector{T}} = nothing
     force::MVector{3, T} = zeros(MVector{3, T})
     moment::MVector{3, T} = zeros(MVector{3, T})
     force_coeffs::MVector{3, T} = zeros(MVector{3, T})
@@ -185,8 +188,8 @@ Both default to their [`SolverSettings`](@ref) values.
 
 ## Additional settings
 - `type_initial_gamma_distribution`::InitialGammaDistribution = ZEROS: see: [`InitialGammaDistribution`](@ref)
-- `use_gamma_prev`::Bool = true: start a solve handed no circulation from the previous
-    solve's circulation
+- `use_gamma_prev`::Bool = true: start a solve handed no circulation from the last
+    converged one
 - `core_radius_fraction`::Float64 = 0.05: Bound vortex core cut-off, as a fraction of the
     filament length, following Damiani et al. (2019)
 - mu::Float64 = 1.81e-5: Dynamic viscosity [N·s/m²]
@@ -350,6 +353,15 @@ finite_full(x::ForwardDiff.Dual) =
     isfinite(ForwardDiff.value(x)) && all(isfinite, ForwardDiff.partials(x))
 
 """
+    store_gamma!(stored, gamma)
+
+Copy `gamma` into the vector `stored`, or into a new one where `stored` is `nothing`, and
+return it.
+"""
+store_gamma!(::Nothing, gamma) = Vector(gamma)
+store_gamma!(stored, gamma) = copyto!(stored, gamma)
+
+"""
     solve!(solver::Solver, body_aero::BodyAerodynamics, gamma_distribution=nothing; 
           log=false, reference_point=solver.reference_point, moment_frac=0.1,
           throw_on_fail=false)
@@ -360,9 +372,9 @@ Main solving routine for the aerodynamic model. Reference point is in the kite a
 # Arguments:
 - solver::Solver: The solver to use, could be a VSM or LLT solver. See: [`Solver`](@ref)
 - body_aero::BodyAerodynamics: The aerodynamic body. See: [`BodyAerodynamics`](@ref)
-- gamma_distribution: Initial circulation vector, or `nothing` to start from the previous
-  solve's circulation (`solver.use_gamma_prev`) or else the configured initial
-  distribution; Length: Number of segments. [m²/s]
+- gamma_distribution: Initial circulation vector, or `nothing` to start from the last
+  converged circulation `solver.sol.gamma_converged` (`solver.use_gamma_prev`) or else the
+  configured initial distribution; Length: Number of segments. [m²/s]
 
 # Keyword Arguments:
 - log=false: If true, print the number of iterations and other info.
@@ -373,21 +385,21 @@ Main solving routine for the aerodynamic model. Reference point is in the kite a
 
 # Returns
 The solution of type [`VSMSolution`](@ref), whose `solver_status` is `FAILURE` when the
-circulation loop missed the solver's tolerances.
+circulation loop missed the solver's tolerances. Its `gamma_converged` then still holds the
+last converged circulation.
 """
 function solve!(solver::Solver{P, U, T}, body_aero::BodyAerodynamics, gamma_distribution=nothing;
         log=false, reference_point=solver.reference_point, moment_frac=0.1,
         throw_on_fail=false) where {P, U, T}
 
     if isnothing(gamma_distribution) && solver.use_gamma_prev
-        gamma_distribution = solver.sol.gamma_distribution
+        gamma_distribution = solver.sol.gamma_converged
     end
     solve_base!(solver, body_aero, gamma_distribution; log)
     gamma_new = solver.lr.gamma_new
-    if !isnothing(solver.sol.gamma_distribution)
-        solver.sol.gamma_distribution .= gamma_new
-    else
-        solver.sol.gamma_distribution = gamma_new
+    solver.sol.gamma_distribution = store_gamma!(solver.sol.gamma_distribution, gamma_new)
+    if solver.lr.converged && all(finite_full, gamma_new)
+        solver.sol.gamma_converged = store_gamma!(solver.sol.gamma_converged, gamma_new)
     end
 
     sol = calc_forces!(solver, body_aero; reference_point, moment_frac)

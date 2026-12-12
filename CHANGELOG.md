@@ -11,6 +11,7 @@
   `center_of_pressure` and `panel_cp_locations`. `calc_only_f_and_gamma` skips the
   projections, span and centers of pressure.
 - `VSMSolution.f_attached_trailed` gives the attached trailed part of each panel's force.
+- `VSMSolution.gamma_converged` holds the circulation of the last solve that converged.
 
 ### Changed
 
@@ -60,6 +61,12 @@
   (#453).
   Solves take longer: about 1.2 times with no panel stalled, and 1.6 to 3.3 times past stall
   or when starting from zero circulation near it.
+
+### Fixed
+
+- A solve that misses the tolerances no longer spoils the ones after it: with
+  `use_gamma_prev` the next solve starts from the last converged circulation, not from the
+  missed one. After a solve that diverged to `NaN`, every later solve returned `NaN`.
 
 ## VortexStepMethod v6.3.1 2026-12-10
 

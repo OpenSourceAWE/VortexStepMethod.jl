@@ -464,6 +464,41 @@ end
     @test solve!(converged, body_aero; throw_on_fail=true) isa VSMSolution
 end
 
+@testset "a missed solve leaves the last converged circulation to start from" begin
+    body_aero = BodyAerodynamics([poststall_wing])
+    solver = Solver(poststall_wing.n_panels, poststall_wing.n_unrefined_sections)
+    set_alpha!(alpha) = set_va!(body_aero, [10cosd(alpha), 0.0, 10sind(alpha)])
+    max_iterations = solver.max_iterations
+
+    set_alpha!(8.0)
+    solver.max_iterations = 1
+    @test solve!(solver, body_aero).solver_status == FAILURE
+    @test isnothing(solver.sol.gamma_converged)
+
+    solver.max_iterations = max_iterations
+    converged = copy(solve!(solver, body_aero).gamma_distribution)
+    @test solver.sol.gamma_converged == converged
+
+    start = zeros(poststall_wing.n_panels)
+    for (missed, relaxation_factor) in (("unconverged", 1e-3), ("diverged to NaN", 10.0))
+        @testset "$missed" begin
+            solver.max_iterations = missed == "unconverged" ? 1 : max_iterations
+            solver.relaxation_factor = relaxation_factor
+            @test_throws SolveFailure solve!(solver, body_aero, start; throw_on_fail=true)
+            @test solver.sol.solver_status == FAILURE
+            @test all(isfinite, solver.sol.gamma_distribution) == (missed == "unconverged")
+            @test solver.sol.gamma_converged == converged
+
+            # Two iterations only suffice from the converged answer.
+            solver.max_iterations = 2
+            solver.relaxation_factor = nothing
+            @test solve!(solver, body_aero).solver_status == FEASIBLE
+            @test isapprox(solver.sol.gamma_distribution, converged; rtol=1e-4)
+            converged .= solver.sol.gamma_converged
+        end
+    end
+end
+
 @testset "finite_full sees a Dual's partials, not just its value" begin
     @test VortexStepMethod.finite_full(1.0)
     @test !VortexStepMethod.finite_full(NaN)
