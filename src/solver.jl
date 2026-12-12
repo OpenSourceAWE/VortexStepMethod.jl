@@ -51,6 +51,7 @@ Struct for storing the solution of the [`solve!`](@ref) function. Must contain a
 - `cm_unrefined_dist`::MVector{U, Float64}: Averaged airfoil moment coefficients for unrefined sections [-]
 - `moment_coeff_unrefined_dist`::MVector{U, Float64}: Summed `moment_frac`-referenced pitching-moment coefficient per unrefined section [-]
 - `alpha_unrefined_dist`::MVector{U, Float64}: Averaged angles of attack for unrefined sections [rad]
+- `separation_dist`::Vector{Float64}: Separation `f` each panel's lift was read at, 1 attached and 0 fully separated: the one the solve held, else the static one at `alpha_uncorrected` [-]
 - `solver_status`::SolverStatus: enum, see [`SolverStatus`](@ref)
 
 ¹ Kept at its last value when the solver's `calc_only_f_and_gamma` is set.
@@ -69,6 +70,7 @@ Struct for storing the solution of the [`solve!`](@ref) function. Must contain a
     cl_dist::Vector{T} = zeros(T, P)
     cd_dist::Vector{T} = zeros(T, P)
     cm_dist::Vector{T} = zeros(T, P)
+    separation_dist::Vector{T} = zeros(T, P)
     lift_dist::Vector{T} = zeros(T, P)
     drag_dist::Vector{T} = zeros(T, P)
     panel_moment_dist::Vector{T} = zeros(T, P)
@@ -123,6 +125,8 @@ end
     alpha_dist::MVector{P, T}        = zeros(MVector{P, T})
     v_rel_dist::MVector{P, T}        = zeros(MVector{P, T})
     v_span_dist::MVector{P, T}       = zeros(MVector{P, T})
+    hold_separation::Bool            = false
+    separation_dist::MVector{P, T}   = ones(MVector{P, T})
 end
 
 # Work buffers of the artificial viscosity, sized once per solver.
@@ -176,6 +180,8 @@ Both default to their [`SolverSettings`](@ref) values.
 
 ## Additional settings
 - `type_initial_gamma_distribution`::InitialGammaDistribution = ZEROS: see: [`InitialGammaDistribution`](@ref)
+- `stall_branch`::StallBranch = SEED: the solution past stall a solve handed no separation
+    returns, see: [`StallBranch`](@ref)
 - `use_gamma_prev`::Bool = true: start a solve handed no circulation from the previous
     solve's circulation
 - `core_radius_fraction`::Float64 = 0.05: Bound vortex core cut-off, as a fraction of the
@@ -218,6 +224,7 @@ sol::VSMSolution = VSMSolution(): The result of calling [`solve!`](@ref)
 
     # Additional settings
     type_initial_gamma_distribution::InitialGammaDistribution = ZEROS
+    stall_branch::StallBranch = SEED
     use_gamma_prev::Bool = true
     core_radius_fraction::T = T(0.05)
     mu::T = T(1.81e-5)
@@ -307,6 +314,7 @@ function solver_kwargs(solver_settings::SolverSettings)
         is_with_artificial_viscosity=solver_settings.is_with_artificial_viscosity,
         artificial_viscosity_factor=solver_settings.artificial_viscosity_factor,
         type_initial_gamma_distribution=solver_settings.type_initial_gamma_distribution,
+        stall_branch=solver_settings.stall_branch,
         use_gamma_prev=solver_settings.use_gamma_prev,
         core_radius_fraction=solver_settings.core_radius_fraction,
         mu=solver_settings.mu,
@@ -342,8 +350,8 @@ finite_full(x::ForwardDiff.Dual) =
 
 """
     solve!(solver::Solver, body_aero::BodyAerodynamics, gamma_distribution=nothing; 
-          log=false, reference_point=solver.reference_point, moment_frac=0.1,
-          throw_on_fail=false)
+          separation=nothing, log=false, reference_point=solver.reference_point,
+          moment_frac=0.1, throw_on_fail=false)
 
 Main solving routine for the aerodynamic model. Reference point is in the kite aero body
 (KA) frame. Fills and returns `solver.sol`.
@@ -356,6 +364,10 @@ Main solving routine for the aerodynamic model. Reference point is in the kite a
   distribution; Length: Number of segments. [m²/s]
 
 # Keyword Arguments:
+- separation=nothing: Separation `f` each panel's lift is held at, see
+  [`separation_lift`](@ref); `nothing` solves on the solver's `stall_branch`
+  ([`StallBranch`](@ref)), settling the separation ([`settle_separation!`](@ref)) unless
+  it is `SEED`.
 - log=false: If true, print the number of iterations and other info.
 - reference_point=solver.reference_point
 - moment_frac=0.1: X-coordinate of normalized panel around which the moment distribution should be calculated.
@@ -367,13 +379,18 @@ The solution of type [`VSMSolution`](@ref), whose `solver_status` is `FAILURE` w
 circulation loop missed the solver's tolerances.
 """
 function solve!(solver::Solver{P, U, T}, body_aero::BodyAerodynamics, gamma_distribution=nothing;
-        log=false, reference_point=solver.reference_point, moment_frac=0.1,
-        throw_on_fail=false) where {P, U, T}
+        separation=nothing, log=false, reference_point=solver.reference_point,
+        moment_frac=0.1, throw_on_fail=false) where {P, U, T}
 
+    if isnothing(separation) && solver.stall_branch != SEED
+        settle_separation!(solver, body_aero, fill(solver.stall_branch == ATTACHED, P),
+            gamma_distribution; log, reference_point, moment_frac, throw_on_fail)
+        return solver.sol
+    end
     if isnothing(gamma_distribution) && solver.use_gamma_prev
         gamma_distribution = solver.sol.gamma_distribution
     end
-    solve_base!(solver, body_aero, gamma_distribution; log)
+    solve_base!(solver, body_aero, gamma_distribution; separation, log)
     gamma_new = solver.lr.gamma_new
     if !isnothing(solver.sol.gamma_distribution)
         solver.sol.gamma_distribution .= gamma_new
@@ -422,7 +439,9 @@ function calc_forces!(solver::Solver{P, U, T}, body_aero::BodyAerodynamics;
 
     # Calculate coefficients for each panel
     for (i, panel) in enumerate(panels)                                               # zero bytes
-        cl_dist[i] = calculate_cl(panel, alpha_dist[i])
+        cl_dist[i] = loop_cl(solver.lr, panel, i, alpha_dist[i])
+        solver.sol.separation_dist[i] = solver.lr.hold_separation ?
+            solver.lr.separation_dist[i] : lift_separation(panel, alpha_dist[i], cl_dist[i])
         cd_dist[i], cm_dist[i] = calculate_cd_cm(panel, alpha_dist[i])
         if solver.flow_curvature
             cm_dist[i] += flow_curvature_cm(
@@ -701,20 +720,23 @@ end
 
 """
     solve_base!(solver::Solver, body_aero::BodyAerodynamics, gamma_distribution=nothing;
-                log=false)
+                separation=nothing, log=false)
 
 Converge the circulation distribution and leave it in `solver.lr.gamma_new`, without
 turning it into forces. Fills the solver's panel arrays, builds the AIC matrices,
 starts from `gamma_distribution` (or an elliptical/zero guess when it is `nothing`) and
 iterates; a `LOOP` solver that fails to converge retries once with half the relaxation
-factor. The circulation half of [`solve!`](@ref), paired with [`calc_forces!`](@ref).
-Returns `nothing`.
+factor. Each panel's lift is held at its entry of `separation`
+([`separation_lift`](@ref)), or read from its static polar where that is `nothing`. The
+circulation half of [`solve!`](@ref), paired with [`calc_forces!`](@ref). Returns
+`nothing`.
 """
 function solve_base!(solver::Solver{P, U, T}, body_aero::BodyAerodynamics, gamma_distribution=nothing;
-               log=false) where {P, U, T}
+               separation=nothing, log=false) where {P, U, T}
     
     # check arguments
     check_dimensions(solver, body_aero)
+    hold_separation!(solver.lr, separation)
     isnothing(body_aero.panels[1].va_vec) && throw(ArgumentError(
         "Inflow conditions are not set, use set_va!(body_aero, va_vec)"))
     
@@ -783,6 +805,34 @@ end
 
 @inline smooth_sqrt(x) = sqrt(x + 1e-30)
 
+"""
+    hold_separation!(lr::LoopResult, separation)
+
+Hold the lift of every panel at its entry of `separation` in the solve `lr` belongs to;
+`nothing` reads the static polars.
+"""
+function hold_separation!(lr::LoopResult, ::Nothing)
+    lr.hold_separation = false
+    return nothing
+end
+function hold_separation!(lr::LoopResult, separation)
+    length(separation) == length(lr.separation_dist) || throw(DimensionMismatch(
+        "One separation per panel: got $(length(separation)) for " *
+        "$(length(lr.separation_dist)) panels."))
+    lr.separation_dist .= separation
+    lr.hold_separation = true
+    return nothing
+end
+
+"""
+    loop_cl(lr::LoopResult, panel, i, alpha)
+
+Lift coefficient of panel `i` at `alpha` [rad] in the solve `lr` belongs to: held at its
+separation ([`held_cl`](@ref)) or from its static polar.
+"""
+@inline loop_cl(lr::LoopResult, panel::Panel, i, alpha) = lr.hold_separation ?
+    held_cl(panel, alpha, lr.separation_dist[i]) : calculate_cl(panel, alpha)
+
 @inline function update_gamma_candidate!(
     gamma_out,
     gamma_in,
@@ -848,7 +898,7 @@ end
     end
 
     for (i, (panel, alpha)) in enumerate(zip(panels, solver.lr.alpha_dist))
-        cl_dist[i] = calculate_cl(panel, alpha)
+        cl_dist[i] = loop_cl(solver.lr, panel, i, alpha)
     end
     gamma_out .= 0.5 .* solver.lr.v_rel_dist.^2 ./ va_magw_dist .* cl_dist .* chord_dist
     return nothing
@@ -1104,7 +1154,7 @@ function gamma_loop!(
                 cl_dist,
                 chord_dist,
             )
-            if solver.is_with_artificial_viscosity
+            if solver.is_with_artificial_viscosity && !solver.lr.hold_separation
                 apply_artificial_viscosity!(gamma_new, solver.viscosity, panels,
                     solver.lr.alpha_dist, planform_area, solver.artificial_viscosity_factor)
             end
@@ -1216,6 +1266,7 @@ function make_dual_shadow(solver::Solver{P, U, Float64},
         is_with_artificial_viscosity = solver.is_with_artificial_viscosity,
         artificial_viscosity_factor = TD(solver.artificial_viscosity_factor),
         type_initial_gamma_distribution = solver.type_initial_gamma_distribution,
+        stall_branch = solver.stall_branch,
         use_gamma_prev = false,
         core_radius_fraction = TD(solver.core_radius_fraction),
         mu = TD(solver.mu),

@@ -74,6 +74,7 @@ wings:
 solver_settings:
   aerodynamic_model_type: VSM     # VSM or LLT
   type_initial_gamma_distribution: ELLIPTIC  # ELLIPTIC or ZEROS
+  stall_branch: SEED              # SEED, ATTACHED or STALLED
   solver_type: LOOP               # LOOP or NONLIN
   density: 1.225                  # air density [kg/m³]
   mu: 1.81e-5                     # dynamic viscosity [N·s/m²]

@@ -35,6 +35,7 @@ export BodyAerodynamics
 export Solver, VSMSolution, linearize, solve!, solve_base!, calc_forces!
 export stability_derivatives, trim_angle
 export SolveFailure
+export attached_cl, separated_cl, separation_lift, settle_separation!, static_separation
 export add_section!, apparent_wind, set_va!, section_pitch_rate
 export calculate_projected_area, calculate_span
 export MVec3
@@ -44,6 +45,7 @@ export AeroModel, INVISCID, POLY, LEI_AIRFOIL_BREUKELS, POLAR_MATRICES, POLAR_VE
 export KulfanParameters
 export BILLOWING, COSINE, LINEAR, PanelDistribution, SPLIT_PROVIDED, UNCHANGED
 export ELLIPTIC, InitialGammaDistribution, ZEROS
+export ATTACHED, SEED, STALLED, StallBranch
 export FAILURE, FEASIBLE, INFEASIBLE, SolverStatus
 export LOOP, NONLIN, SolverType
 export load_polar_data
@@ -289,6 +291,21 @@ Enumeration of the implemented initial gamma distributions.
 @enum InitialGammaDistribution ELLIPTIC ZEROS
 
 """
+   StallBranch SEED ATTACHED STALLED
+
+Which of the solutions past stall [`solve!`](@ref) returns when it is handed no
+separation.
+
+# Elements
+- SEED: the static polars, on whichever branch the starting circulation reaches
+- ATTACHED: the branch every panel's separation settles on from attached flow
+- STALLED: the branch it settles on from fully separated flow
+
+See [`settle_separation!`](@ref).
+"""
+@enum StallBranch SEED ATTACHED STALLED
+
+"""
    SolverStatus FEASIBLE INFEASIBLE FAILURE
 
 Enumeration to report back the validity of the result of the solve! function.
@@ -414,6 +431,7 @@ include("panel.jl")
 include("body_aerodynamics.jl")
 include("wake.jl")
 include("solver.jl")
+include("separation.jl")
 include("stability.jl")
 
 include("plotting_helpers.jl")

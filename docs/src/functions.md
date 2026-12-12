@@ -106,6 +106,15 @@ stability_derivatives
 trim_angle
 ```
 
+## Stall branch and separation
+```@docs
+settle_separation!
+attached_cl
+separated_cl
+static_separation
+separation_lift
+```
+
 ## Main Plotting Functions
 The plotting functions are implemented as [package extensions](https://pkgdocs.julialang.org/v1.11/creating-packages/#Conditional-loading-of-code-in-packages-(Extensions)). They are available once a Makie backend (`GLMakie` or `CairoMakie`) and `MakieControlPlots` are loaded before `VortexStepMethod`. The examples use `GLMakie`. Load MakieControlPlots with `using`: `plot_polars` is its function, to which VortexStepMethod adds a method for its solvers and wings.
 ```@docs
