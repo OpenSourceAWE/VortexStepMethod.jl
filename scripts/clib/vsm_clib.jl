@@ -85,6 +85,9 @@ const N_RESULTS = 6 + N_SECTIONS
 
 wrap(pointer::Ptr{T}, dims...) where {T} = unsafe_wrap(Array, pointer, dims)
 
+const CONVERGED, NOT_CONVERGED, JULIA_ERROR = Int32(0), Int32(1), Int32(2)
+const WING_SET, WRONG_N_SECTIONS = Int32(0), Int32(3)
+
 Base.@ccallable vsm_n_panels()::Int64 = N_PANELS
 Base.@ccallable vsm_n_sections()::Int64 = N_SECTIONS
 
@@ -93,17 +96,22 @@ Base.@ccallable vsm_n_sections()::Int64 = N_SECTIONS
 
 Replace the wing by one of `n_sections` sections with leading and trailing edge points
 `le`, `te` (3 × n_sections, column-major) [m] and polars on the shared angles `alpha`
-(`n_alpha`) [rad], `cl`, `cd`, `cm` (n_alpha × n_sections, column-major). Returns 0, or 1
-when `n_sections` is not the section count the library was built for.
+(`n_alpha`) [rad], `cl`, `cd`, `cm` (n_alpha × n_sections, column-major). Returns 0 when
+set. The wing stays as it was on 2, when Julia threw an error, and on 3, when `n_sections`
+is not the section count the library was built for.
 """
 Base.@ccallable function vsm_set_wing(n_sections::Int64, le::Ptr{Cdouble},
         te::Ptr{Cdouble}, n_alpha::Int64, alpha::Ptr{Cdouble}, cl::Ptr{Cdouble},
         cd::Ptr{Cdouble}, cm::Ptr{Cdouble})::Int32
-    n_sections == N_SECTIONS || return Int32(1)
-    BODY_AERO[] = wing_from_arrays(wrap(le, 3, n_sections), wrap(te, 3, n_sections),
-        wrap(alpha, n_alpha), wrap(cl, n_alpha, n_sections), wrap(cd, n_alpha, n_sections),
-        wrap(cm, n_alpha, n_sections))
-    return Int32(0)
+    n_sections == N_SECTIONS || return WRONG_N_SECTIONS
+    try
+        BODY_AERO[] = wing_from_arrays(wrap(le, 3, n_sections), wrap(te, 3, n_sections),
+            wrap(alpha, n_alpha), wrap(cl, n_alpha, n_sections),
+            wrap(cd, n_alpha, n_sections), wrap(cm, n_alpha, n_sections))
+        return WING_SET
+    catch
+        return JULIA_ERROR
+    end
 end
 
 """
@@ -111,17 +119,22 @@ end
 
 Solve at apparent wind `va` [m/s] and body rates `omega` [rad/s] (3 each), writing the
 force [N], the moment [Nm] about the reference point (3 each) and the circulation of each
-panel [m²/s]. Returns 0 when converged, 1 when not.
+panel [m²/s]. Returns 0 when converged, 1 when not, and 2 with the outputs unfinished when
+Julia threw an error, as it does without wind.
 """
 Base.@ccallable function vsm_solve(va::Ptr{Cdouble}, omega::Ptr{Cdouble},
         force::Ptr{Cdouble}, moment::Ptr{Cdouble}, gamma::Ptr{Cdouble})::Int32
-    body_aero = BODY_AERO[]
-    set_va!(body_aero, wrap(va, 3), wrap(omega, 3))
-    solution = solve!(SOLVER, body_aero)
-    wrap(force, 3) .= solution.force
-    wrap(moment, 3) .= solution.moment
-    wrap(gamma, N_PANELS) .= SOLVER.lr.gamma_new
-    return SOLVER.lr.converged ? Int32(0) : Int32(1)
+    try
+        body_aero = BODY_AERO[]
+        set_va!(body_aero, wrap(va, 3), wrap(omega, 3))
+        solution = solve!(SOLVER, body_aero)
+        wrap(force, 3) .= solution.force
+        wrap(moment, 3) .= solution.moment
+        wrap(gamma, N_PANELS) .= SOLVER.lr.gamma_new
+        return SOLVER.lr.converged ? CONVERGED : NOT_CONVERGED
+    catch
+        return JULIA_ERROR
+    end
 end
 
 """
@@ -129,16 +142,21 @@ end
 
 Derivatives of the force, the moment and the moment of each unrefined section (rows)
 with respect to `[va; omega]` (6 columns), column-major into `jacobian`, and their values
-into `results`, by finite differences. Returns 0 when every solve converged, 1 when not.
+into `results`, by finite differences. Returns 0 when every solve converged, 1 when not,
+and 2 with the outputs unfinished when Julia threw an error.
 """
 Base.@ccallable function vsm_jacobian(va::Ptr{Cdouble}, omega::Ptr{Cdouble},
         jacobian::Ptr{Cdouble}, results::Ptr{Cdouble})::Int32
-    jac, values, converged = linearize(SOLVER, BODY_AERO[],
-        [wrap(va, 3); wrap(omega, 3)];
-        theta_idxs=nothing, va_vec_idxs=1:3, omega_idxs=4:6, backend=nothing)
-    wrap(jacobian, N_RESULTS, 6) .= jac
-    wrap(results, N_RESULTS) .= values
-    return converged ? Int32(0) : Int32(1)
+    try
+        jac, values, converged = linearize(SOLVER, BODY_AERO[],
+            [wrap(va, 3); wrap(omega, 3)];
+            theta_idxs=nothing, va_vec_idxs=1:3, omega_idxs=4:6, backend=nothing)
+        wrap(jacobian, N_RESULTS, 6) .= jac
+        wrap(results, N_RESULTS) .= values
+        return converged ? CONVERGED : NOT_CONVERGED
+    catch
+        return JULIA_ERROR
+    end
 end
 
 end

@@ -1,5 +1,6 @@
-# Solve the wing of vsm_clib.jl in Julia and write the force, moment, circulation,
-# Jacobian and median time per solve to scripts/clib/build/julia_reference.txt.
+# Solve the V3 kite from its YAML geometry in Julia and write the inflow, force, moment,
+# circulation, Jacobian, median time per solve and the arrays vsm_set_wing takes, a line
+# each, to scripts/clib/build/julia_reference.txt.
 # Run from the package root: julia --project=. scripts/clib/julia_reference.jl
 using VortexStepMethod
 using Statistics
@@ -10,7 +11,7 @@ function solve_once!(solver, body_aero, va, omega)
     return solve!(solver, body_aero)
 end
 
-body_aero, solver = VSMCLib.v3_kite()
+body_aero, solver = VSMCLib.v3_kite(), VSMCLib.SOLVER
 va = Vector(body_aero.va_vec)
 omega = zeros(3)
 solution = solve_once!(solver, body_aero, va, omega)
@@ -24,6 +25,9 @@ open(joinpath(@__DIR__, "build", "julia_reference.txt"), "w") do io
         println(io, join(values, " "))
     end
     println(io, median(seconds))
+    for values in VSMCLib.wing_arrays(body_aero)
+        println(io, join(values, " "))
+    end
 end
 println("Julia: force $(solution.force) N, median solve ",
     round(1e3 * median(seconds); digits=3), " ms")
