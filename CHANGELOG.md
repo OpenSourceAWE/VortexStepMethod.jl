@@ -46,8 +46,8 @@
 - BREAKING: `plot_distribution` and `plot_combined_analysis` take `VSMSolution`s instead of
   dictionaries. `plot_combined_analysis`, `plot_polars` and `generate_polar_data` solve
   through `solve!`, so they leave `solver.sol` at their last angle.
-- BREAKING: `correct_aoa` applies to the VSM model only. With LLT, results that came from
-  `solve` move by up to 0.34 % in `cl`, 0.43 % in `cd` and 4.5 % in `cmx`.
+- `correct_aoa` applies to the VSM model only. With LLT, results that came from `solve`
+  move by up to 0.34 % in `cl`, 0.43 % in `cd` and 4.5 % in `cmx`.
 - `center_of_pressure` is `NaN` where the line of action crosses no panel, instead of
   `nothing` with a warning.
 - BREAKING: `is_with_artificial_viscosity` defaults to `true` again, unlike Python's VSM, and
@@ -56,7 +56,8 @@
   circulation and the viscosity settle: none of 2214 solves of an aspect ratio 4 flat plate
   with a tabulated polar (3 to 20 panels, 10° to 30°, cold and swept up and down) fail,
   against 313 with v6.3.0's viscosity. Past stall a solve can reach a
-  different solution than before.
+  different solution than before. Solves take longer: about 1.2 times with no panel
+  stalled, and 1.6 to 3.3 times past stall or when starting from zero circulation near it.
 - `POLY` polars blend linearly from the polynomial into the flat-plate formula
   between 20° and 21°, where they jumped at 20°, and below -20° the flat plate gives
   negative lift and positive drag. With the artificial viscosity on, none of the 2214 flat-plate
