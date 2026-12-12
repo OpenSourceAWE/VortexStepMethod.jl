@@ -58,6 +58,8 @@
   against 313 with v6.3.0's viscosity. Past stall a solve can reach a
   different solution than before. `POLY` polars, whose lift jumps at ±20°, still fail there
   (#453).
+  Solves take longer: about 1.2 times with no panel stalled, and 1.6 to 3.3 times past stall
+  or when starting from zero circulation near it.
 
 ## VortexStepMethod v6.3.1 2026-12-10
 
