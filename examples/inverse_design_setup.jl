@@ -130,11 +130,14 @@ end
 
 design_wing(model, x) = masure_wing(model, design_sections(x))
 
-"A `BodyAerodynamics` of `wing` and a VSM `Solver` for it; `kwargs` go to the solver."
+"""
+A `BodyAerodynamics` of `wing` and a VSM `Solver` for it, which starts every solve from zero
+circulation; `kwargs` go to the solver.
+"""
 function vsm_model(wing; kwargs...)
     return BodyAerodynamics([wing]),
            Solver(wing.n_panels, wing.n_unrefined_sections; aerodynamic_model_type=VSM,
-                  kwargs...)
+                  use_gamma_prev=false, kwargs...)
 end
 
 """
@@ -147,7 +150,7 @@ function kite_polar(wing)
     cd = fill(NaN, length(ALPHA))
     for (i, alpha) in enumerate(deg2rad.(ALPHA))
         set_va!(body, apparent_wind(alpha, 0.0, VA))
-        cfx, _, cfz = solve!(solver, body, nothing).force_coeffs
+        cfx, _, cfz = solve!(solver, body).force_coeffs
         solver.lr.converged || continue
         cl[i] = cfz * cos(alpha) - cfx * sin(alpha)
         cd[i] = cfx * cos(alpha) + cfz * sin(alpha)
@@ -169,7 +172,7 @@ from zero circulation; NaN where VSM does not converge.
 function yaw_moment(solver, body, alpha, beta, yaw_rate)
     omega = [0.0, 0.0, yaw_rate * 2VA / body.wings[1].span]
     set_va!(body, apparent_wind(alpha, beta, VA), omega; reference_point=REFERENCE_POINT)
-    cmz = solve!(solver, body, nothing).moment_coeffs[3]
+    cmz = solve!(solver, body).moment_coeffs[3]
     return solver.lr.converged ? cmz : NaN
 end
 
@@ -190,7 +193,7 @@ and `cn_r` = dCMz/dr̂ with r̂ = r b / 2V, r the yaw rate about z. NaN where VS
 converge or the derivative does not hold over `YAW_STEP` of sideslip or r̂.
 """
 function yaw_derivatives(wing)
-    body, solver = vsm_model(wing; use_gamma_prev=false, reference_point=REFERENCE_POINT)
+    body, solver = vsm_model(wing; reference_point=REFERENCE_POINT)
     cn_beta = fill(NaN, length(ALPHA))
     cn_r = fill(NaN, length(ALPHA))
     for (i, alpha) in enumerate(deg2rad.(ALPHA))

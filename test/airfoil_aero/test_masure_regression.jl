@@ -32,6 +32,15 @@ fixture_dir = joinpath(@__DIR__, "data", "masure")
         end
     end
 
+    @testset "load_masure_model gives several tasks at once the same model" begin
+        # A directory no other test has loaded, so every task finds the cache cold
+        cold = mktempdir()
+        cp(joinpath(fixture_dir, "ET_re1e6.npz"), joinpath(cold, "ET_re1e6.npz"))
+        tasks = [Threads.@spawn load_masure_model(1e6, cold) for _ in 1:8]
+        models = fetch.(tasks)
+        @test all(model -> model === models[1], models)
+    end
+
     @testset "load_masure_model rejects an untrained Re and a missing file" begin
         @test_throws "No masure regression model for Re = 3.0e6" load_masure_model(
             3e6, fixture_dir)

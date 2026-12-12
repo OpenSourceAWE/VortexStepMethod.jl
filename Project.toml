@@ -1,7 +1,7 @@
 name = "VortexStepMethod"
 uuid = "ed3cd733-9f0f-46a9-93e0-89b8d4998dd9"
 authors = ["1-Bart-1 <bart@vandelint.net>", "Oriol Cayon and contributors"]
-version = "6.0.0"
+version = "6.3.1"
 
 [workspace]
 projects = ["examples", "docs", "test"]
@@ -54,7 +54,7 @@ Interpolations = "0.15, 0.16"
 LaTeXStrings = "1"
 LinearAlgebra = "1"
 Logging = "1"
-MakieControlPlots = "0.1.5"
+MakieControlPlots = "0.1.28"
 Measures = "0.3"
 NPZ = "0.4"
 NonlinearSolve = "4.8.0"
