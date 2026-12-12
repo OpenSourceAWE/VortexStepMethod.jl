@@ -31,6 +31,7 @@
 ### Fixed
 
 - `linearize(...; backend=nothing)` loads FiniteDiff itself; it used to work only because another dependency had loaded it.
+- A solve no longer reports success at a non-physical circulation. A NONLIN solve counts as converged only once both its Newton step and the fixed-point residual it leaves meet the tolerance; before, a small enough Newton step was enough. A converged solve, LOOP or NONLIN, whose induced speed exceeds the onset speed at some panel now gets `solver_status == INFEASIBLE`, and `throw_on_fail=true` throws on it. Before, NONLIN started far from the answer could report `FEASIBLE` at circulations 30 to 600 times the physical one. Physical solves give the same results as before.
 
 ## VortexStepMethod v6.3.1 2026-12-10
 

@@ -297,7 +297,8 @@ Used in the [`VSMSolution`](@ref) struct.
 
 # Elements
 - FEASIBLE: The gamma distribution is physically feasible
-- INFEASIBLE: The gamma distribution is physically infeasible
+- INFEASIBLE: The circulation equations converged, but the induced speed exceeds the onset
+  speed at some panel, so the gamma distribution is physically infeasible
 - FAILURE: The result did not converge within the maximal number of iterations
 """
 @enum SolverStatus FEASIBLE INFEASIBLE FAILURE
