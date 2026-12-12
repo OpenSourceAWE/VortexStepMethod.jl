@@ -1,5 +1,6 @@
 using VortexStepMethod
-using VortexStepMethod: calculate_cl
+using VortexStepMethod: attached_cl, calculate_cl, separated_cl, separation_lift,
+                        settle_separation!, static_separation
 using LinearAlgebra
 using Test
 
@@ -107,16 +108,37 @@ wing_cl(sol) = sum(sol.cl_dist .* sol.panel_area_dist) / sum(sol.panel_area_dist
               static_separation.(body_aero.panels, solver.lr.alpha_dist)
     end
 
-    @testset "the stall branch setting settles the separation itself" begin
-        branch_cl(branch, seed) = wing_cl(solve!(
-            Solver(8, 9; rtol=1e-9, stall_branch=branch), body_aero, seed;
-            throw_on_fail=true))
-        for branch in (ATTACHED, STALLED)
-            cls = [branch_cl(branch, seed) for seed in (nothing, fill(0.5, 8),
-                                                        fill(5.0, 8))]
+    @testset "a separation start picks the stall branch whatever the circulation seed" begin
+        start_cl(start, seed=nothing) = wing_cl(solve!(solver, body_aero, seed;
+            separation_start=start, throw_on_fail=true))
+        for start in (1, 0)
+            cls = [start_cl(start, seed) for seed in (nothing, fill(0.5, 8), fill(5.0, 8))]
             @test maximum(cls) - minimum(cls) < 1e-3
         end
-        @test branch_cl(ATTACHED, nothing) > branch_cl(STALLED, nothing) + 0.1
+        @test start_cl(1) > start_cl(0) + 0.1
+        @test start_cl(ones(8)) ≈ start_cl(1) atol=1e-3
+    end
+
+    @testset "one tip can start stalled and the other attached" begin
+        tip = solve!(solver, body_aero; separation_start=[zeros(4); ones(4)],
+                     throw_on_fail=true).separation_dist
+        @test sum(tip[5:8]) > sum(tip[1:4]) + 0.5
+    end
+
+    @testset "a separation start leaves nothing behind for a later solve" begin
+        fresh_body, fresh = stall_wing()
+        set_va!(fresh_body, 15.0 .* [cosd(alpha_stall), 0.0, sind(alpha_stall)])
+        seed = fill(0.5, 8)
+        expected = wing_cl(solve!(fresh, fresh_body, seed; throw_on_fail=true))
+        solve!(solver, body_aero; separation_start=0, throw_on_fail=true)
+        @test wing_cl(solve!(solver, body_aero, seed; throw_on_fail=true)) ≈ expected
+    end
+
+    @testset "a separation start outside its range or beside a held one is refused" begin
+        @test_throws ArgumentError solve!(solver, body_aero; separation_start=1,
+                                          separation=ones(8))
+        @test_throws ArgumentError solve!(solver, body_aero; separation_start=1.5)
+        @test_throws DimensionMismatch solve!(solver, body_aero; separation_start=ones(3))
     end
 
     @testset "the settled branch is chosen by the separation it starts from" begin

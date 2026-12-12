@@ -197,6 +197,8 @@ a [`SolveFailure`](@ref) if a solve or the settling misses its tolerance, unless
 function settle_separation!(solver::Solver{P, U, T}, body_aero::BodyAerodynamics,
         separation, gamma_distribution=nothing; units=nothing, relaxation=0.5, tol=1e-4,
         max_iterations=200, throw_on_fail=true, kwargs...) where {P, U, T}
+    all(start -> 0 <= start <= 1, separation) ||
+        throw(ArgumentError("A separation lies between 0 and 1: got $separation."))
     groups = something(units, [[i] for i in 1:P])
     length(separation) == length(groups) ||
         throw(DimensionMismatch("One separation per unit: got $(length(separation)) " *

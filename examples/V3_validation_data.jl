@@ -23,11 +23,11 @@ function tunnel_sweep(name)
 end
 
 """
-    v3_model(; stall_branch=SEED) -> (body_aero, solver, spanwise)
+    v3_model(; kwargs...) -> (body_aero, solver, spanwise)
 
-The V3 kite of `vsm_settings.yaml` and a solver on `stall_branch`.
+The V3 kite of `vsm_settings.yaml` and its solver, with `kwargs` in place of its settings.
 """
-function v3_model(; stall_branch=SEED)
+function v3_model(; kwargs...)
     settings = VSMSettings(joinpath(V3_DIR, "vsm_settings.yaml"); data_prefix=false)
     settings.wings[1].geometry_file = joinpath(pkgdir(VortexStepMethod),
                                                settings.wings[1].geometry_file)
@@ -35,7 +35,7 @@ function v3_model(; stall_branch=SEED)
     refine!(wing)
     body_aero = BodyAerodynamics([wing])
     VortexStepMethod.reinit!(body_aero)
-    solver = Solver(settings; stall_branch)
+    solver = Solver(settings; kwargs...)
     return body_aero, solver, collect(wing.spanwise_direction)
 end
 
@@ -52,19 +52,20 @@ function wind_axis_coefficients(sol, va, spanwise)
 end
 
 """
-    model_sweep(body_aero, solver, spanwise, alphas, betas) -> NamedTuple
+    model_sweep(body_aero, solver, spanwise, alphas, betas; separation_start=nothing)
+        -> NamedTuple
 
 `CL`, `CD`, `CS`, the mean separation and whether the solve converged, of the model at
-each pair of `alphas` and `betas` [deg], in order, each solve starting from the last
-one's circulation.
+each pair of `alphas` and `betas` [deg], in order, each solve settling from
+`separation_start` where it is given.
 """
-function model_sweep(body_aero, solver, spanwise, alphas, betas)
+function model_sweep(body_aero, solver, spanwise, alphas, betas; separation_start=nothing)
     CL, CD, CS, separation = (zeros(length(alphas)) for _ in 1:4)
     converged = falses(length(alphas))
     for (i, (alpha, beta)) in enumerate(zip(alphas, betas))
         va = apparent_wind(deg2rad(alpha), deg2rad(beta), V3_TUNNEL_SPEED)
         set_va!(body_aero, va)
-        sol = solve!(solver, body_aero; throw_on_fail=false)
+        sol = solve!(solver, body_aero; separation_start)
         converged[i] = solver.lr.converged
         CL[i], CD[i], CS[i] = wind_axis_coefficients(sol, va, spanwise)
         separation[i] = sum(sol.separation_dist) / length(sol.separation_dist)
@@ -76,21 +77,40 @@ end
 """
     v3_validation() -> NamedTuple
 
-The wind-tunnel sweeps and the model at the same angles: `alpha_sweep` (sideslip 0)
-up and back down on the circulation seed and on the attached and stalled branches,
-and the sideslip sweeps at 7.4° and 12.5°.
+The wind-tunnel sweeps and the model at the same angles: in angle of attack from zero
+circulation (`seed`) and settled from `attached` and `stalled` flow, and in sideslip at
+7.4° and 12.5°.
 """
 function v3_validation()
     tunnel = (alpha=tunnel_sweep("alpha_sweep_beta_00_0_Poland_2025_Rey_5e5"),
               beta_7=tunnel_sweep("beta_sweep_alpha_07_4_Poland_2025_Rey_5e5"),
               beta_12=tunnel_sweep("beta_sweep_alpha_12_5_Poland_2025_Rey_5e5"))
     alphas = tunnel.alpha.alpha
-    seed = v3_model()
-    up = model_sweep(seed..., alphas, zero(alphas))
-    down = model_sweep(seed..., reverse(alphas), zero(alphas))
-    attached = model_sweep(v3_model(; stall_branch=ATTACHED)..., alphas, zero(alphas))
-    stalled = model_sweep(v3_model(; stall_branch=STALLED)..., alphas, zero(alphas))
-    beta_7 = model_sweep(seed..., tunnel.beta_7.alpha, tunnel.beta_7.beta)
-    beta_12 = model_sweep(seed..., tunnel.beta_12.alpha, tunnel.beta_12.beta)
-    return (; tunnel, up, down, attached, stalled, beta_7, beta_12)
+    model = v3_model()
+    seed = model_sweep(model..., alphas, zero(alphas))
+    attached = model_sweep(model..., alphas, zero(alphas); separation_start=1)
+    stalled = model_sweep(model..., alphas, zero(alphas); separation_start=0)
+    beta_7 = model_sweep(model..., tunnel.beta_7.alpha, tunnel.beta_7.beta)
+    beta_12 = model_sweep(model..., tunnel.beta_12.alpha, tunnel.beta_12.beta)
+    return (; tunnel, seed, attached, stalled, beta_7, beta_12)
+end
+
+"""
+    v3_stall_branches(; alphas=5:0.5:35) -> NamedTuple
+
+Sweeps of the V3 kite over `alphas` [deg] `up` and back `down`, each solve starting from
+the last one's circulation, and over `alphas` in both directions with every solve settled
+from `attached` flow and from `stalled` flow: `(; up, down)` each, in ascending angle.
+"""
+function v3_stall_branches(; alphas=5:0.5:35)
+    model = v3_model(; use_gamma_prev=true)
+    there_and_back = [alphas; reverse(alphas)]
+    function both_ways(; kwargs...)
+        sweep = model_sweep(model..., there_and_back, zero(there_and_back); kwargs...)
+        all(sweep.converged) || error("A solve of the V3 sweep did not converge.")
+        n = length(alphas)
+        return (; up=sweep.CL[1:n], down=reverse(sweep.CL[(n + 1):end]))
+    end
+    return (; alphas, seed=both_ways(), attached=both_ways(; separation_start=1),
+            stalled=both_ways(; separation_start=0))
 end

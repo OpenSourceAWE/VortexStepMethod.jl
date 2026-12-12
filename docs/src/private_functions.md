@@ -138,8 +138,14 @@ mean_static_separation
 lift_separation
 held_cl
 hold_separation!
-loop_cl
+read_lift!
+read_separation!
 SPLIT_ALPHAS
+settle_separation!
+attached_cl
+separated_cl
+static_separation
+separation_lift
 refresh_polar!
 polar_column!
 polar_model
