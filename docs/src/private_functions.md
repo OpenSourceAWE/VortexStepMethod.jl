@@ -244,6 +244,7 @@ sigmoid
 ```@docs
 MASURE_PARAMETERS
 MASURE_REYNOLDS
+read_masure_model
 forest_predict
 one_based
 scale_input

@@ -38,6 +38,7 @@ struct MasureModel
 end
 
 const MASURE_CACHE = Dict{String, MasureModel}()
+const MASURE_CACHE_LOCK = ReentrantLock()
 
 "Index array `key` of an exported model, shifted from 0-based to 1-based."
 one_based(data::AbstractDict, key::String) = data[key] .+ Int32(1)
@@ -54,19 +55,27 @@ end
     load_masure_model(Re, ml_models_dir) -> MasureModel
 
 Load the masure regression model for Reynolds number `Re` (1e6, 5e6 or 2e7) from
-`ml_models_dir/ET_re<Re>.npz`, as written by `scripts/export_masure_models.py`.
+`ml_models_dir/ET_re<Re>.npz`, as written by `scripts/export_masure_models.py`. Tasks
+asking for one model at once get the same object.
 """
 function load_masure_model(Re::Real, ml_models_dir::AbstractString)
     haskey(MASURE_REYNOLDS, Re) || error("No masure regression model for Re = $Re; " *
         "available: $(join(sort!(collect(keys(MASURE_REYNOLDS))), ", ")).")
     path = abspath(joinpath(ml_models_dir, "ET_re$(MASURE_REYNOLDS[Re]).npz"))
-    haskey(MASURE_CACHE, path) && return MASURE_CACHE[path]
+    @lock MASURE_CACHE_LOCK begin
+        haskey(MASURE_CACHE, path) || (MASURE_CACHE[path] = read_masure_model(path))
+        return MASURE_CACHE[path]
+    end
+end
+
+"Read the masure regression model exported to `path`, uncached."
+function read_masure_model(path::String)
     isfile(path) || error("Masure regression model not found at $path. Download " *
         "the models from https://doi.org/10.5281/zenodo.16925758 and convert them " *
         "with scripts/export_masure_models.py.")
     data = npzread(path)
-    return MASURE_CACHE[path] = MasureModel(data["input_mean"], data["input_scale"],
-        [ExtraTreesForest(data, "output$k") for k in 0:2])
+    return MasureModel(data["input_mean"], data["input_scale"],
+                       [ExtraTreesForest(data, "output$k") for k in 0:2])
 end
 
 """
