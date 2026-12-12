@@ -1,6 +1,7 @@
 # Sample the kite designs of inverse_design_setup.jl, keep one per cell of polar-property
 # space, check that a nearest-match lookup moves smoothly, and write the table the
-# interactive page reads. Run with threads: julia --project=examples -t auto <this file>
+# interactive page reads, with each kept kite's yaw derivatives. Run with threads:
+# julia --project=examples -t auto <this file>
 using Pkg
 if Base.active_project() != joinpath(@__DIR__, "Project.toml")
     Pkg.activate(@__DIR__)
@@ -19,15 +20,20 @@ CELLS = 10
 PROPERTY_KEYS = (cl_max="clMax", stall_angle="stallAngle", lift_to_drag="maxLiftToDrag",
                  cd_zero_lift="cdZeroLift")
 
+"`f` applied to each of `items`, in threads."
+function threaded_map(f, items)
+    results = Vector{Any}(undef, length(items))
+    Threads.@threads for i in eachindex(items)
+        results[i] = f(items[i])
+    end
+    return results
+end
+
 "Design vectors spread evenly over the parameter ranges, and their polars."
 function sample_pool(model, n)
     sequence = SobolSeq(length(DESIGN_PARAMETERS))
     designs = [from_unit(next!(sequence)) for _ in 1:n]
-    polars = Vector{Any}(undef, n)
-    Threads.@threads for i in 1:n
-        polars[i] = design_polar(model, designs[i])
-    end
-    return designs, polars
+    return designs, threaded_map(x -> design_polar(model, x), designs)
 end
 
 "Property vectors scaled to [0, 1] over the range the designs span."
@@ -83,8 +89,8 @@ end
 "Values rounded to `digits`, NaN written as JSON null."
 rounded(values, digits) = [isnan(v) ? nothing : round(v; digits) for v in values]
 
-"One design of the table: its parameters, properties, polar and section edges."
-function table_entry(x, polar, properties, sections)
+"One design of the table: its parameters, properties, polar, yaw derivatives and sections."
+function table_entry(x, polar, properties, yaw, sections)
     edges = [(le=rounded(sections.le[i], 3), te=rounded(sections.te[i], 3))
              for i in reverse(eachindex(sections.le))]
     return Dict(
@@ -93,22 +99,32 @@ function table_entry(x, polar, properties, sections)
         "properties" => Dict(PROPERTY_KEYS[k] => round(properties[k]; sigdigits=4)
                              for k in keys(PROPERTY_KEYS)),
         "cl" => rounded(polar.cl, 4), "cd" => rounded(polar.cd, 5),
+        "cnBeta" => rounded(yaw.cn_beta, 5), "cnR" => rounded(yaw.cn_r, 5),
         "sections" => [Dict("le" => e.le, "te" => e.te) for e in edges])
 end
 
-"Write the table of the designs in `subset`, with the V3 as reference, as gzipped JSON."
-function write_table(path, designs, polars, properties, subset, x_v3, v3_polar)
-    reference = table_entry(x_v3, v3_polar, polar_properties(v3_polar), V3_RIBS)
+"""
+Write the table of the designs in `subset`, with their yaw derivatives `yaws`, and the V3 as
+reference, as gzipped JSON.
+"""
+function write_table(path, designs, polars, properties, yaws, subset, x_v3, v3_polar,
+                     v3_yaw)
+    reference = table_entry(x_v3, v3_polar, polar_properties(v3_polar), v3_yaw, V3_RIBS)
     reference["name"] = "TU Delft V3"
     table = Dict(
         "source" => "VortexStepMethod.jl inverse design: $(length(subset)) LEI kites of " *
             "$(round(V3_AREA; digits=1)) m² projected area, VSM with masure-regression " *
             "profiles at Re = 5e6",
+        "yawConvention" => "cnBeta = dCMz/dbeta [1/rad] and cnR = dCMz/d(r b/2V) about " *
+            "referencePoint at zero sideslip, z up, r the yaw rate about z; a positive " *
+            "cnBeta turns the kite back into the apparent wind, a negative cnR damps yaw",
+        "referencePoint" => round.(REFERENCE_POINT; digits=3),
         "alpha" => ALPHA,
         "parameters" => [Dict("key" => p.key, "label" => p.label, "unit" => p.unit)
                          for p in DESIGN_PARAMETERS],
-        "designs" => [table_entry(designs[i], polars[i], properties[i],
-                                  design_sections(designs[i])) for i in subset],
+        "designs" => [table_entry(designs[i], polars[i], properties[i], yaw,
+                                  design_sections(designs[i]))
+                      for (i, yaw) in zip(subset, yaws)],
         "reference" => reference)
     mkpath(dirname(path))
     open(GzipCompressorStream, path, "w") do io
@@ -145,5 +161,9 @@ for cells in (0, 6, 8, 10, 12, 14, 16)
             " ", round(quantile(misses, 0.95); digits=3))
 end
 subset = select_per_cell(scaled, designs, x_v3)
-write_table(TABLE_FILE, designs, polars, properties, subset, x_v3, v3_polar)
+yaws = threaded_map(x -> yaw_derivatives(design_wing(model, x)), designs[subset])
+v3_yaw = yaw_derivatives(masure_wing(model, V3_RIBS))
+println(count(yaw -> any(isnan, yaw.cn_beta), yaws), " of ", length(subset),
+        " kites miss a yaw derivative at some angle of attack.")
+write_table(TABLE_FILE, designs, polars, properties, yaws, subset, x_v3, v3_polar, v3_yaw)
 println("wrote $TABLE_FILE, $(round(filesize(TABLE_FILE) / 2^20; digits=2)) MiB")
