@@ -46,8 +46,8 @@
 - BREAKING: `plot_distribution` and `plot_combined_analysis` take `VSMSolution`s instead of
   dictionaries. `plot_combined_analysis`, `plot_polars` and `generate_polar_data` solve
   through `solve!`, so they leave `solver.sol` at their last angle.
-- BREAKING: `correct_aoa` applies to the VSM model only. With LLT, results that came from
-  `solve` move by up to 0.34 % in `cl`, 0.43 % in `cd` and 4.5 % in `cmx`.
+- `correct_aoa` applies to the VSM model only. With LLT, results that came from `solve`
+  move by up to 0.34 % in `cl`, 0.43 % in `cd` and 4.5 % in `cmx`.
 - `center_of_pressure` is `NaN` where the line of action crosses no panel, instead of
   `nothing` with a warning.
 - BREAKING: `is_with_artificial_viscosity` defaults to `true` again, unlike Python's VSM, and
