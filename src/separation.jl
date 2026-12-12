@@ -159,7 +159,7 @@ The separation `f` at which [`separation_lift`](@ref) gives the lift coefficient
 function lift_separation(panel::Panel, alpha, cl)
     separated = separated_cl(panel, alpha)
     span = attached_cl(panel, alpha) - separated
-    iszero(span) && return one(span)
+    iszero(ForwardDiff.value(span)) && return one(span)
     return clamp((cl - separated) / span, 0, 1)
 end
 

@@ -1,6 +1,7 @@
 using VortexStepMethod
 using VortexStepMethod: attached_cl, calculate_cl, separated_cl, separation_lift,
                         settle_separation!, static_separation
+using ForwardDiff
 using LinearAlgebra
 using Test
 
@@ -67,6 +68,13 @@ wing_cl(sol) = sum(sol.cl_dist .* sol.panel_area_dist) / sum(sol.panel_area_dist
             lift = [separation_lift(separation, attached_cl(panel, alpha),
                                     separated_cl(panel, alpha)) for alpha in alphas]
             @test all(diff(lift) .>= -1e-12)
+        end
+    end
+
+    @testset "the static separation has a slope at zero lift too" begin
+        for alpha in (panel.zero_lift_alpha, deg2rad(5), deg2rad(14))
+            slope = ForwardDiff.derivative(a -> static_separation(panel, a), alpha)
+            @test isfinite(slope)
         end
     end
 
