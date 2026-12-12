@@ -11,6 +11,7 @@
   `center_of_pressure` and `panel_cp_locations`. `calc_only_f_and_gamma` skips the
   projections, span and centers of pressure.
 - `VSMSolution.f_attached_trailed` gives the attached trailed part of each panel's force.
+- `VSMSolution.gamma_converged` holds the circulation of the last solve that converged.
 
 ### Changed
 
@@ -61,7 +62,13 @@
 - `POLY` polars blend linearly from the polynomial into the flat-plate formula
   between 20° and 21°, where they jumped at 20°, and below -20° the flat plate gives
   negative lift and positive drag. With the artificial viscosity on, none of the 2214 flat-plate
-  solves above fail with a `POLY` polar, against 296 (#453).
+  solves above fail with a `POLY` polar, against 250 (#453).
+
+### Fixed
+
+- A solve that misses the tolerances no longer spoils the ones after it: with
+  `use_gamma_prev` the next solve starts from the last converged circulation, not from the
+  missed one. After a solve that diverged to `NaN`, every later solve returned `NaN`.
 
 ## VortexStepMethod v6.3.1 2026-12-10
 
