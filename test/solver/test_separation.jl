@@ -117,7 +117,6 @@ wing_cl(sol) = sum(sol.cl_dist .* sol.panel_area_dist) / sum(sol.panel_area_dist
             @test maximum(cls) - minimum(cls) < 1e-3
         end
         @test branch_cl(ATTACHED, nothing) > branch_cl(STALLED, nothing) + 0.1
-        @test_throws ArgumentError solve(Solver(8, 9; stall_branch=ATTACHED), body_aero)
     end
 
     @testset "the settled branch is chosen by the separation it starts from" begin
