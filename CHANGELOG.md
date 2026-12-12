@@ -1,10 +1,40 @@
 # Changelog
 
-## VortexStepMethod v6.3.1 2026-12-10
+## Unreleased
+
+### Added
+
+- `VSMSolution` holds everything the removed `solve` dictionary held, filled by every
+  `solve!`: `lift`, `drag`, `side`, `cl`, `cd`, `cs`, `cl_distribution`,
+  `cd_distribution`, `cs_distribution`, `alpha_uncorrected`, `va_ref_vec`, `q_ref`, `rey`,
+  `area_all_panels`, `projected_area`, `wing_span`, `aspect_ratio_projected`,
+  `center_of_pressure` and `panel_cp_locations`. `calc_only_f_and_gamma` skips the
+  projections, span and centers of pressure.
+
+### Changed
+
+- BREAKING: `solve` and `calculate_results` are removed; use `solve!`, which returns the
+  solver's `VSMSolution`. `solve` started every solve handed no circulation from the
+  initial distribution; a `Solver` built with `use_gamma_prev=false` does the same. Keys
+  that became other fields: `Fx`/`Fy`/`Fz` → `force`, `Mx`/`My`/`Mz` → `moment`, `cfx`… → `force_coeffs`, `cmx`… → `moment_coeffs`,
+  `F_distribution` → `f_body_3D`, `M_distribution` → `m_body_3D`, `alpha_at_ac` →
+  `alpha_dist`, `alpha_geometric` → `alpha_geometric_dist`, `Rey` → `rey`.
+- BREAKING: `plot_distribution` and `plot_combined_analysis` take `VSMSolution`s instead of
+  dictionaries. `plot_combined_analysis`, `plot_polars` and `generate_polar_data` solve
+  through `solve!`, so they leave `solver.sol` at their last angle.
+- `correct_aoa` applies to the VSM model only. With LLT, results that came from `solve`
+  move by up to 0.34 % in `cl`, 0.43 % in `cd` and 4.5 % in `cmx`.
+- `center_of_pressure` is `NaN` where the line of action crosses no panel, instead of
+  `nothing` with a warning.
 
 ### Fixed
 
 - A solve no longer reports success at a non-physical circulation. A NONLIN solve counts as converged only once both its Newton step and the fixed-point residual it leaves meet the tolerance; before, a small enough Newton step was enough. A converged solve, LOOP or NONLIN, whose induced speed exceeds the onset speed at some panel now gets `solver_status == INFEASIBLE`, and `throw_on_fail=true` throws on it. Before, NONLIN started far from the answer could report `FEASIBLE` at circulations 30 to 600 times the physical one. Physical solves give the same results as before.
+
+## VortexStepMethod v6.3.1 2026-12-10
+
+### Fixed
+
 - `compute_refined_section_interpolation!` gives mirror-symmetric weights on a mirror-symmetric wing: each refined section is projected onto the nearest unrefined bay instead of matched by arc length from the first tip, which drifted up to 0.18 of a bay on the V3 geometry.
 - The Li/Gaunaa spanwise artificial viscosity is off by default again (`is_with_artificial_viscosity = false`), as it was up to v6.2.0. Switched on, a cold LOOP solve a few degrees past stall can stop converging where it converged before, on wings of 3 to 20 panels alike, and where it converges its forces differ. Default solves give the v6.2.0 results again; `is_with_artificial_viscosity = true` still switches it on.
 - `load_neuralfoil_model` holds a lock while it reads or fills its model cache, so polars built from several tasks at once no longer race on the cache `Dict`; tasks that ask for the same model at the same time get the same object.
