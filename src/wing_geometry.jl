@@ -1713,12 +1713,12 @@ Lowest and highest projection of the unrefined sections' LE and TE points on `wi
 `spanwise_direction`, or of all `wings` on `spanwise_direction`, as `(lo, hi)` [m].
 """
 function spanwise_extent(wings, spanwise_direction)
-    axis = normalize(spanwise_direction)
-    lo = hi = dot(first(first(wings).unrefined_sections).LE_point, axis)
+    axis = SVector{3}(spanwise_direction) / norm(spanwise_direction)
+    lo, hi = Inf, -Inf
     for wing in wings, section in wing.unrefined_sections
         for point in (section.LE_point, section.TE_point)
-            projection = dot(point, axis)
-            lo, hi = min(lo, projection), max(hi, projection)
+            distance = dot(point, axis)
+            lo, hi = min(lo, distance), max(hi, distance)
         end
     end
     return lo, hi

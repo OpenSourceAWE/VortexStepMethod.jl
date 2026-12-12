@@ -2,17 +2,36 @@
 
 ## Unreleased
 
-### Fixed
-
-- `linearize(...; backend=nothing)` loads FiniteDiff itself; it used to work only because another dependency had loaded it.
-
 ### Added
 
+- `VSMSolution` holds everything the removed `solve` dictionary held, filled by every
+  `solve!`: `lift`, `drag`, `side`, `cl`, `cd`, `cs`, `cl_distribution`,
+  `cd_distribution`, `cs_distribution`, `alpha_uncorrected`, `va_ref_vec`, `q_ref`, `rey`,
+  `area_all_panels`, `projected_area`, `wing_span`, `aspect_ratio_projected`,
+  `center_of_pressure` and `panel_cp_locations`. `calc_only_f_and_gamma` skips the
+  projections, span and centers of pressure.
 - `scripts/clib`: build the solve of the V3 kite into a C library with `juliac --trim` and call it from Python. The solve path is now statically typed throughout, so it trims, and its results are the same.
 
 ### Changed
 
-- BREAKING: NeuralFoil reads its weights through the NPZ package extension, so `using NPZ` has to come before the first NeuralFoil solve; without it the solve errors and says so. `using VortexStepMethod` no longer loads NPZ, NonlinearSolve or SciMLBase, which is what lets the solve compile into a trimmed C library, and it no longer installs LinearSolve or MKL. `solve` and `solve!` are CommonSolve's functions, the ones the SciML packages also extend.
+- BREAKING: `solve` and `calculate_results` are removed; use `solve!`, which returns the
+  solver's `VSMSolution`. `solve` started every solve handed no circulation from the
+  initial distribution; a `Solver` built with `use_gamma_prev=false` does the same. Keys
+  that became other fields: `Fx`/`Fy`/`Fz` → `force`, `Mx`/`My`/`Mz` → `moment`, `cfx`… → `force_coeffs`, `cmx`… → `moment_coeffs`,
+  `F_distribution` → `f_body_3D`, `M_distribution` → `m_body_3D`, `alpha_at_ac` →
+  `alpha_dist`, `alpha_geometric` → `alpha_geometric_dist`, `Rey` → `rey`.
+- BREAKING: `plot_distribution` and `plot_combined_analysis` take `VSMSolution`s instead of
+  dictionaries. `plot_combined_analysis`, `plot_polars` and `generate_polar_data` solve
+  through `solve!`, so they leave `solver.sol` at their last angle.
+- BREAKING: NeuralFoil reads its weights through the NPZ package extension, so `using NPZ` has to come before the first NeuralFoil solve; without it the solve errors and says so. `using VortexStepMethod` no longer loads NPZ, NonlinearSolve or SciMLBase, which is what lets the solve compile into a trimmed C library, and it no longer installs LinearSolve or MKL. `solve!` is CommonSolve's function, the one the SciML packages also extend.
+- `correct_aoa` applies to the VSM model only. With LLT, results that came from `solve`
+  move by up to 0.34 % in `cl`, 0.43 % in `cd` and 4.5 % in `cmx`.
+- `center_of_pressure` is `NaN` where the line of action crosses no panel, instead of
+  `nothing` with a warning.
+
+### Fixed
+
+- `linearize(...; backend=nothing)` loads FiniteDiff itself; it used to work only because another dependency had loaded it.
 
 ## VortexStepMethod v6.3.1 2026-12-10
 

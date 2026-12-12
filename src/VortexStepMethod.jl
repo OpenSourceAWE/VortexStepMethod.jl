@@ -10,7 +10,7 @@ using DelimitedFiles
 using DefaultApplication
 using Measures
 using LaTeXStrings
-import CommonSolve: solve, solve!
+import CommonSolve: solve!
 using Interpolations
 using Parameters
 using Printf: @sprintf
@@ -31,10 +31,9 @@ export airfoil_solver, alpha_range, delta_range, reynolds, rotation_matrix
 export slice_args, preview_args
 export ObjWing, Section, Wing, refine!, reinit!
 export BodyAerodynamics
-export Solver, VSMSolution, linearize, solve, solve!, solve_base!, calc_forces!
+export Solver, VSMSolution, linearize, solve!, solve_base!, calc_forces!
 export stability_derivatives, trim_angle
 export SolveFailure
-export calculate_results
 export add_section!, apparent_wind, set_va!, section_pitch_rate
 export calculate_projected_area, calculate_span
 export MVec3
@@ -87,7 +86,7 @@ Plot spanwise distributions of aerodynamic properties.
 
 # Arguments
 - `y_coordinates_list`: list of spanwise coordinate arrays
-- `results_list`: list of result dictionaries from [`solve!`](@ref)
+- `results_list`: list of [`VSMSolution`](@ref)s from [`solve!`](@ref)
 - `label_list`: list of labels for each result
 
 # Keyword arguments
@@ -125,7 +124,7 @@ Draw the geometry, the spanwise distributions and the polars in one figure.
 # Arguments
 - `solver`: solver or vector of solvers
 - `body_aero`: [`BodyAerodynamics`](@ref) object or vector thereof
-- `results`: results dictionary (or vector) from [`solve!`](@ref)
+- `results`: [`VSMSolution`](@ref) (or vector of them) from [`solve!`](@ref)
 
 # Keyword arguments
 - `solver_label`: label string for the solver (backward-compatible alias for `labels`)
