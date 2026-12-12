@@ -39,6 +39,8 @@ If running the example `ram_air_kite.jl` fails, try to run the `cleanup.jl` scri
 ## Output formats
 The `solve!()` function returns the results as a [`VSMSolution`](@ref) struct, which it overwrites on every call. Keep a result from one solve past the next by solving it with a separate `Solver`.
 
+A solve that misses the solver's tolerances has `solver_status == FAILURE`, or throws a [`SolveFailure`](@ref) with `throw_on_fail=true`. `gamma_distribution` and the forces are then those of the missed solve. `gamma_converged` still holds the circulation of the last solve that converged, and with `use_gamma_prev` the next solve starts from it.
+
 ## Performance
 Calling `reinit!(body_aero; init_aero=false)` is very fast. After calling `unrefined_deform!(wing, theta_angles, delta_angles)`, you have to run `reinit!(body_aero; init_aero=false)` to apply the deformed wing to the body aerodynamics. This is in turn necessary for the linearization from deformation to aerodynamic coefficients for RAM-air kites.
 

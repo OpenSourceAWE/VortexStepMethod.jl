@@ -10,9 +10,34 @@
   `area_all_panels`, `projected_area`, `wing_span`, `aspect_ratio_projected`,
   `center_of_pressure` and `panel_cp_locations`. `calc_only_f_and_gamma` skips the
   projections, span and centers of pressure.
+- `VSMSolution.f_attached_trailed` gives the attached trailed part of each panel's force.
+- `VSMSolution.gamma_converged` holds the circulation of the last solve that converged.
 
 ### Changed
 
+- BREAKING: the solver is changed to agree with the Python VSM v2.3.0 and Gaunaa, Li &
+  Pirrung 2026, and default results now agree with Python v2.3.0 within 1e-5 on nine
+  reference cases. The circulation is `0.5 |V_eff| c Cl`; the panel chord and chordwise axis
+  are square to the bound vortex; `correct_aoa` and `is_with_attached_trailed_force` default
+  to `true`; the flow turning the forces includes a curved bound vortex correction; drag
+  acts along that flow; each wake ring follows its own panel's inflow; trailing vortex cores
+  grow with the distance from their line; `q_ref` and the reference directions leave out
+  body rates; attached trailed forces are shared per section boundary; `cd` beyond a
+  `POLAR_VECTORS` table is held, not extrapolated. Swept and curved wings move most: the V3
+  kite at 8° goes from `cl` 1.051, `cd` 0.491 to Python's 1.099, 0.458. The paper's elliptic
+  wing of aspect ratio 4 reaches Oswald efficiency 0.9947; swept wings still differ from the
+  paper (#416).
+- BREAKING: `max_iterations` defaults to 5000 and `relaxation_factor` to `nothing`, meaning
+  0.8 of the largest stable factor, which is lower than the old 0.03 on narrow or high-slope
+  panels.
+- BREAKING: `*_unrefined_dist` coefficients and angles are area-weighted means of their
+  panels, and `chord_unrefined_dist` is area over width.
+- BREAKING: `moment_unrefined_dist` is the sum of its panels' moments, not their mean, so it
+  and the `linearize` outputs and Jacobian rows taken from it grow with the panels per
+  section.
+- `velocity_3D_trailing_vortex_semiinfinite!` returns zero on its own axis, not `NaN`.
+- BREAKING: `refine!` with `LINEAR` or `COSINE` respaces the sections also when there are
+  already `n_panels + 1` of them, as Python v2.3.0 does; use `UNCHANGED` to keep them.
 - BREAKING: `solve` and `calculate_results` are removed; use `solve!`, which returns the
   solver's `VSMSolution`. `solve` started every solve handed no circulation from the
   initial distribution; a `Solver` built with `use_gamma_prev=false` does the same. Keys
@@ -26,6 +51,22 @@
   move by up to 0.34 % in `cl`, 0.43 % in `cd` and 4.5 % in `cmx`.
 - `center_of_pressure` is `NaN` where the line of action crosses no panel, instead of
   `nothing` with a warning.
+- BREAKING: `is_with_artificial_viscosity` defaults to `true` again, unlike Python's VSM, and
+  no longer stops post-stall solves converging (#445). The LOOP solver moves the viscosity
+  2 % of the way to its post-stall value per iteration and converges once both the
+  circulation and the viscosity settle: none of 2214 solves of an aspect ratio 4 flat plate
+  with a tabulated polar (3 to 20 panels, 10° to 30°, cold and swept up and down) fail,
+  against 313 with v6.3.0's viscosity. Past stall a solve can reach a
+  different solution than before. `POLY` polars, whose lift jumps at ±20°, still fail there
+  (#453).
+  Solves take longer: about 1.2 times with no panel stalled, and 1.6 to 3.3 times past stall
+  or when starting from zero circulation near it.
+
+### Fixed
+
+- A solve that misses the tolerances no longer spoils the ones after it: with
+  `use_gamma_prev` the next solve starts from the last converged circulation, not from the
+  missed one. After a solve that diverged to `NaN`, every later solve returned `NaN`.
 
 ## VortexStepMethod v6.3.1 2026-12-10
 
