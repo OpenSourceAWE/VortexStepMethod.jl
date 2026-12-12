@@ -54,7 +54,7 @@ end
                 @test solve!(solver_from_counts, body_aero).force ≈ sol.force
             end
 
-            @testset "solve refuses a body_aero sized for another solver" begin
+            @testset "solve! refuses a body_aero sized for another solver" begin
                 n_sections = wing.n_unrefined_sections
                 for other in (Solver(wing.n_panels + 1, n_sections),
                               Solver(wing.n_panels, n_sections + 1))
@@ -244,6 +244,12 @@ end
     gapped = inviscid_plates_aero([(6.0, 2.0), (-2.0, -6.0)])
     solver = Solver(length(gapped.panels), 4)
     @test all(isnan, solve!(solver, gapped).center_of_pressure)
+end
+
+@testset "a solver that skips the analysis fields gives the same polar" begin
+    polar(; kwargs...) = VortexStepMethod.generate_polar_data(Solver(10, 2; kwargs...),
+        inviscid_plates_aero([(4.0, -4.0)]), [0.0, 5.0]).polar_data
+    @test polar(is_only_f_and_gamma_output=true) == polar()
 end
 
 @testset "Spanwise Laplacian tip closures" begin

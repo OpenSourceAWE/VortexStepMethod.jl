@@ -72,4 +72,4 @@ solver_settings:
     use_gamme_prev: false               # true=reuse previous gamma between calls, false=always reinitialize from type_initial_gamma_distribution
     
     # --- Output Control ---
-    calc_only_f_and_gamma: false     # true=compute only forces & circulation
+    calc_only_f_and_gamma: false     # skip the analysis fields of VSMSolution

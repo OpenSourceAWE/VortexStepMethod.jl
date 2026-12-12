@@ -27,4 +27,4 @@ solver_settings:
     use_gamme_prev: false
     core_radius_fraction: 0.05
     mu: 1.81e-5                      # dynamic viscosity [N·s/m²]
-    calc_only_f_and_gamma: false     # whether to only output f and gamma
+    calc_only_f_and_gamma: false     # skip the analysis fields of VSMSolution

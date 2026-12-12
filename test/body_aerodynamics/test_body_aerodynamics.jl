@@ -404,14 +404,6 @@ end
     F_rel_ref, F_gl_ref, Ltot_ref, Dtot_ref, CL_ref, CD_ref, CS_ref = 
         output_results(Fmag, aero_coeffs, ringvec, va_vec, controlpoints, Atot)
 
-    # Compare results
-    @info "Comparing results"
-    @info "cl_calculated: $(loop_sol.cl), CL_ref: $CL_ref"
-    @info "cd_calculated: $(loop_sol.cd), CD_ref: $CD_ref"
-    @info "cs_calculated: $(loop_sol.cs), CS_ref: $CS_ref"
-    @info "L_calculated: $(loop_sol.lift), Ltot_ref: $Ltot_ref"
-    @info "D_calculated: $(loop_sol.drag), Dtot_ref: $Dtot_ref"
-
     # Assert results
     @test isapprox(loop_sol.cl, CL_ref, rtol=1e-4)
     @test isapprox(loop_sol.cd, CD_ref, rtol=1e-4)

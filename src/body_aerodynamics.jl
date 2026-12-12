@@ -9,10 +9,6 @@ Main structure for calculating aerodynamic properties of bodies. Use the constru
 - `va_vec::MVec3` = zeros(MVec3): apparent wind vector [m/s], see: [`MVec3`](@ref)
 - `omega`::MVec3 = zeros(MVec3): A vector of the turn rates around the KA body axes
 - `reference_point`::MVec3 = zeros(MVec3): The point `omega` turns the body about [m]
-- `gamma_distribution`=zeros(Float64, P): A vector of the circulation
-                        of the velocity field; Length: Number of segments. [m²/s]
-- `alpha_uncorrected`=zeros(Float64, P): angles of attack per panel
-- `alpha_corrected`=zeros(Float64, P):   corrected angles of attack per panel
 - `stall_angle_list`=zeros(Float64, P):  stall angle per panel
 - `alpha_dist::MVector{P, Float64}` = zeros(Float64, P)
 - `v_rel_dist::MVector{P, Float64}` = zeros(Float64, P): norm of the relative velocity
@@ -37,9 +33,6 @@ Main structure for calculating aerodynamic properties of bodies. Use the constru
     has_distributed_va::Bool = false
     omega::MVector{3, T} = zeros(MVector{3, T})
     reference_point::MVector{3, T} = zeros(MVector{3, T})
-    gamma_distribution::MVector{P, T} = zeros(MVector{P, T})
-    alpha_uncorrected::MVector{P, T} = zeros(MVector{P, T})
-    alpha_corrected::MVector{P, T} = zeros(MVector{P, T})
     stall_angle_list::MVector{P, T} = zeros(MVector{P, T})
     alpha_dist::MVector{P, T} = zeros(MVector{P, T})
     v_rel_dist::MVector{P, T} = zeros(MVector{P, T})
@@ -644,33 +637,12 @@ end
                       x_cp[3] + λ*f_unit[3])
 end
 
-@inline function point_in_triangle(pt, v0, v1, v2; tol=1e-8)
-    uu = 0.0; uv = 0.0; vv = 0.0; wu = 0.0; wv = 0.0
-    @inbounds for k in 1:3
-        uk = v1[k] - v0[k]
-        vk = v2[k] - v0[k]
-        wk = pt[k] - v0[k]
-        uu += uk * uk
-        uv += uk * vk
-        vv += vk * vk
-        wu += wk * uk
-        wv += wk * vk
-    end
-
-    denom = uv * uv - uu * vv
-    abs(denom) < 1e-12 && return false
-
-    s = (uv * wv - vv * wu) / denom
-    t = (uv * wu - uu * wv) / denom
-    return (s >= -tol) && (t >= -tol) && (s + t <= 1 + tol)
-end
-
 @inline function point_in_quad(pt, corners)
-    return _point_in_triangle_col(pt, corners, 1, 2, 3) ||
-           _point_in_triangle_col(pt, corners, 1, 3, 4)
+    return point_in_triangle(pt, corners, 1, 2, 3) ||
+           point_in_triangle(pt, corners, 1, 3, 4)
 end
 
-@inline function _point_in_triangle_col(
+@inline function point_in_triangle(
     pt, corners, c0, c1, c2; tol=1e-8
 )
     uu = 0.0; uv = 0.0; vv = 0.0; wu = 0.0; wv = 0.0

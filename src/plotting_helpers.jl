@@ -81,7 +81,7 @@ end
 Sweep over `angle_range` (degrees), solving at each angle. Returns
 a named tuple `(polar_data, cmx, cmy, cmz, rey)` where `polar_data`
 is `[angle, cl, cd, cs, gamma_dist, cl_dist, cd_dist, cs_dist,
-reynolds]`.
+reynolds]`. Leaves `solver.sol` and `body_aero` at the last angle.
 """
 function generate_polar_data(
     solver,
@@ -98,9 +98,9 @@ function generate_polar_data(
     cl = zeros(n_angles)
     cd = zeros(n_angles)
     cs = zeros(n_angles)
-    cmx = fill(NaN, n_angles)
-    cmy = fill(NaN, n_angles)
-    cmz = fill(NaN, n_angles)
+    cmx = zeros(n_angles)
+    cmy = zeros(n_angles)
+    cmz = zeros(n_angles)
     gamma_distribution = zeros(n_angles, n_panels)
     cl_distribution = zeros(n_angles, n_panels)
     cd_distribution = zeros(n_angles, n_panels)
@@ -123,7 +123,7 @@ function generate_polar_data(
         set_va!(body_aero,
             [cos(α) * cos(β), sin(β), sin(α)] * va)
 
-        sol = solve!(solver, body_aero, gamma_distribution[i, :])
+        sol = solve_with_analysis!(solver, body_aero, gamma_distribution[i, :])
 
         cl[i] = sol.cl
         cd[i] = sol.cd
