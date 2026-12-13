@@ -23,6 +23,7 @@ using PrecompileTools
 using Pkg
 using DifferentiationInterface
 using ForwardDiff
+import FiniteDiff
 import YAML
 using StructMapping
 
