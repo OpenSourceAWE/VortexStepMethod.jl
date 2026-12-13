@@ -1,3 +1,4 @@
+using NPZ
 using VortexStepMethod
 using VortexStepMethod.AirfoilAero: read_dat_coordinates, fit_kulfan_parameters,
                                     LeastSquaresFit, DeformedSection, analyze_section,

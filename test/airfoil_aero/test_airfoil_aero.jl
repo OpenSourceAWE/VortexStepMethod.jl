@@ -1,5 +1,6 @@
 using Test
 using Logging
+using NPZ
 using VortexStepMethod.AirfoilAero
 import VortexStepMethod
 using VortexStepMethod.AirfoilAero: KulfanParameters, LeastSquaresFit, ShrinkWrap,

@@ -63,7 +63,7 @@ neural network. NeuralFoil was trained on XFoil results over Kulfan-parametrised
 airfoils, so the CST fit is not just a convenience — it puts the airfoil into exactly the
 representation the network expects. It is fast, differentiable, and returns an
 `analysis_confidence` alongside the coefficients. This is the path used everywhere in the
-test suite and the recommended default for generating full polars.
+test suite and the recommended default for generating full polars. It reads its network weights with NPZ, so `using NPZ` comes before the first NeuralFoil solve.
 
 **XFoil** ([`XFoilSolver`](@ref)). The wrapped coordinates go straight into the XFoil
 panel code — no Kulfan fit. Because the shrink-wrap already emits smooth cosine panels,

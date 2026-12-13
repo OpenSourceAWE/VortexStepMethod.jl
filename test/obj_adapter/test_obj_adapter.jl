@@ -1,4 +1,5 @@
 using Test
+using NPZ
 using VortexStepMethod.ObjAdapter
 using VortexStepMethod
 using VortexStepMethod: load_polar_data

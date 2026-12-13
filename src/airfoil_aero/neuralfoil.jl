@@ -8,8 +8,6 @@ This module loads the pre-trained neural network weights and provides functions 
 evaluate airfoil aerodynamics from Kulfan CST parameters.
 """
 
-using NPZ
-
 # Path to NeuralFoil weights (relative to this package)
 const NEURALFOIL_WEIGHTS_DIR = joinpath(@__DIR__, "data")
 
@@ -77,6 +75,14 @@ function load_neuralfoil_model(model_size::String="xlarge"; weights_dir=nothing)
     end
 end
 
+"""
+    read_npz(path) -> Dict{String, Array}
+
+Every array of the `.npz` file at `path`, by name. The NPZ extension defines it, so
+`using NPZ` comes before the first NeuralFoil solve.
+"""
+function read_npz end
+
 # Read one model's weights from disk, uncached; load_neuralfoil_model caches the result
 function read_neuralfoil_model(model_size, weights_dir)
     if weights_dir === nothing
@@ -90,7 +96,9 @@ function read_neuralfoil_model(model_size, weights_dir)
               "Copy weights from NeuralFoil package.")
     end
 
-    nn_data = npzread(nn_path)
+    hasmethod(read_npz, Tuple{String}) ||
+        error("NeuralFoil reads its weights with NPZ: run `using NPZ` first.")
+    nn_data = read_npz(nn_path)
 
     # Parse layer indices from keys like "net.0.weight", "net.2.weight", etc.
     layer_indices = Int[]
@@ -116,7 +124,7 @@ function read_neuralfoil_model(model_size, weights_dir)
         error("Input distribution file not found at $dist_path")
     end
 
-    dist_data = npzread(dist_path)
+    dist_data = read_npz(dist_path)
     mean_inputs = Float32.(vec(dist_data["mean_inputs_scaled"]))
     inv_cov_inputs = Float64.(dist_data["inv_cov_inputs_scaled"])
 

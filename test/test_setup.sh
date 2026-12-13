@@ -68,7 +68,7 @@ $JULIA --project=examples -e '
 $JULIA --project=. -e '
     using Pkg
     deps = keys(Pkg.project().dependencies)
-    for pkg in ("GLMakie", "LaTeXStrings", "CSV", "DataFrames", "Xfoil")
+    for pkg in ("GLMakie", "LaTeXStrings", "CSV", "DataFrames", "NPZ", "Xfoil")
         @assert pkg ∈ deps "Missing dependency: $pkg"
     end
     @assert !("ControlPlots" ∈ deps) "ControlPlots should not be installed"

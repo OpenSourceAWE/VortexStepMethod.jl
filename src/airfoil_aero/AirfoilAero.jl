@@ -4,7 +4,6 @@ using LinearAlgebra
 using Parameters
 using Statistics
 using Interpolations
-using NPZ
 using Xfoil
 using Printf: @sprintf
 using ..VortexStepMethod: SectionAero, interpolate_matrix_nans!, delta_suffix,

@@ -141,7 +141,7 @@ va_vec = apparent_wind(alpha, 0.0, va)
 set_va!(body_aero, va_vec)
 ```
 
-It is possible to import the wing geometry using an `.obj` file as shown in the example `ram_air_kite.jl`. During the import the polars are calculated automatically, using NeuralFoil by default or XFoil as a viscous cross-check. This approach is valid for rigid wings and ram-air kites, but not for leading edge inflatable kites. See [From CAD mesh to aerodynamic model](@ref) for the full pipeline.
+It is possible to import the wing geometry using an `.obj` file as shown in the example `ram_air_kite.jl`. During the import the polars are calculated automatically, using NeuralFoil by default (after `using NPZ`) or XFoil as a viscous cross-check. This approach is valid for rigid wings and ram-air kites, but not for leading edge inflatable kites. See [From CAD mesh to aerodynamic model](@ref) for the full pipeline.
 
 Surfplan geometries are handled by the built-in `SurfplanAdapter` submodule: the upstream (Python) [SurfplanAdapter](https://github.com/jellepoland/SurfplanAdapter) exports a Surfplan file to an adapter directory, and `VortexStepMethod.SurfplanAdapter.surfplan_to_aero_yaml` converts that into a solver-ready `geometry.yaml`.
 

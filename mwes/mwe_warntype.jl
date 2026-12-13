@@ -2,7 +2,7 @@
 # Look for red/yellow "Any" or "Union" in output
 
 using VortexStepMethod
-using VortexStepMethod: calculate_AIC_matrices!, gamma_loop!, calculate_results,
+using VortexStepMethod: calculate_AIC_matrices!, gamma_loop!,
                        calculate_velocity_induced_single_ring_semiinfinite!,
                        calculate_velocity_induced_bound_2D!,
                        velocity_3D_bound_vortex!,

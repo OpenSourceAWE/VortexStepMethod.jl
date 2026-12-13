@@ -5,6 +5,7 @@ using YAML
 using LinearAlgebra: BLAS
 using Random: randstring
 using Logging
+using NPZ
 using VortexStepMethod.ObjAdapter: obj_to_yaml
 using VortexStepMethod.AirfoilAero: NeuralFoilSolver
 

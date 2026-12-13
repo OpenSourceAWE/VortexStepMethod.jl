@@ -10,7 +10,7 @@
   `area_all_panels`, `projected_area`, `wing_span`, `aspect_ratio_projected`,
   `center_of_pressure` and `panel_cp_locations`. `calc_only_f_and_gamma` skips the
   projections, span and centers of pressure.
-- `scripts/clib`: build the solve of the V3 kite into a C library with `juliac --trim` and call it from Python, as `solve_v3_kite.py` shows; a failed solve returns an error code. The solve path is now statically typed throughout, so it trims, and its results are the same; the library does not load yet, because NPZ and SciMLBase run code at load time that trimming cannot compile.
+- `scripts/clib`: build the solve of the V3 kite into a C library with `juliac --trim` and call it from Python, as `solve_v3_kite.py` shows; a failed solve returns an error code. The solve path is now statically typed throughout, so it trims, and its results are the same.
 
 ### Changed
 
@@ -23,6 +23,7 @@
 - BREAKING: `plot_distribution` and `plot_combined_analysis` take `VSMSolution`s instead of
   dictionaries. `plot_combined_analysis`, `plot_polars` and `generate_polar_data` solve
   through `solve!`, so they leave `solver.sol` at their last angle.
+- BREAKING: NeuralFoil reads its weights through the NPZ package extension, so `using NPZ` has to come before the first NeuralFoil solve; without it the solve errors and says so. `using VortexStepMethod` no longer loads NPZ, NonlinearSolve or SciMLBase, which is what lets the solve compile into a trimmed C library, and it no longer installs LinearSolve or MKL. `solve!` is CommonSolve's function, the one the SciML packages also extend.
 - `correct_aoa` applies to the VSM model only. With LLT, results that came from `solve`
   move by up to 0.34 % in `cl`, 0.43 % in `cd` and 4.5 % in `cmx`.
 - `center_of_pressure` is `NaN` where the line of action crosses no panel, instead of

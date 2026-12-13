@@ -206,6 +206,7 @@ side_of_line
 ### NeuralFoil network
 ```@docs
 load_neuralfoil_model
+read_npz
 neuralfoil_section
 neuralfoil_fused_output
 fused_output
@@ -276,8 +277,6 @@ build_section
 contour_to_airfoil
 plane_contour_to_airfoil
 reorder_airfoil_selig
-create_interpolations
-find_circle_center_and_radius
 march_edges
 cut_station
 tip_station
