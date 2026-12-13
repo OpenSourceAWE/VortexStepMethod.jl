@@ -762,7 +762,8 @@ Makie implementation of [`plot_distribution`](@ref).
 
 # Arguments
 - `y_coordinates_list`: List of spanwise coordinates
-- `results_list`: List of [`VSMSolution`](@ref)s
+- `results_list`: List of [`VSMSolution`](@ref)s, each from a solver of its own that does
+  not set `calc_only_f_and_gamma`, which would leave CL and CD out of date
 - `label_list`: List of labels for different results
 
 # Keyword arguments
@@ -1112,20 +1113,23 @@ function VortexStepMethod.plot_polar_data(body_aero::BodyAerodynamics;
 end
 
 """
-    spanwise_curves(sol::VSMSolution)
+    spanwise_curves(sol::VSMSolution, solver, body_aero)
 
-Copies of the panel distributions of `sol` that [`plot_combined_analysis`](@ref) draws,
-angles in degrees.
+Copies of the panel distributions of `sol`, which `solver` solved on `body_aero`, that
+[`plot_combined_analysis`](@ref) draws, angles in degrees.
 """
-spanwise_curves(sol::VSMSolution) = (
-    cl=copy(sol.cl_distribution),
-    cd=copy(sol.cd_distribution),
-    gamma=copy(sol.gamma_distribution),
-    alpha_geometric=rad2deg.(sol.alpha_geometric_dist),
-    alpha_at_ac=rad2deg.(sol.alpha_dist),
-    alpha_uncorrected=rad2deg.(sol.alpha_uncorrected),
-    force=copy(sol.f_body_3D),
-)
+function spanwise_curves(sol::VSMSolution, solver, body_aero)
+    VortexStepMethod.fill_skipped_analysis!(sol, solver, body_aero)
+    return (
+        cl=copy(sol.cl_distribution),
+        cd=copy(sol.cd_distribution),
+        gamma=copy(sol.gamma_distribution),
+        alpha_geometric=rad2deg.(sol.alpha_geometric_dist),
+        alpha_at_ac=rad2deg.(sol.alpha_dist),
+        alpha_uncorrected=rad2deg.(sol.alpha_uncorrected),
+        force=copy(sol.f_body_3D),
+    )
+end
 
 """
     plot_combined_analysis(solver, body_aero, results;
@@ -1146,7 +1150,8 @@ Makie implementation of [`plot_combined_analysis`](@ref).
 - `solver`: Aerodynamic solver
 - `body_aero`: BodyAerodynamics object
 - `results`: [`VSMSolution`](@ref) of each solver, used for the spanwise plots when
-  `angle_of_attack_for_spanwise_distribution` is `nothing`
+  `angle_of_attack_for_spanwise_distribution` is `nothing`. A solver returns the same
+  solution from every solve, so each result then needs a solver of its own.
 
 # Keyword arguments
 - `labels`: Optional label string or label vector. If a vector with length
@@ -1168,7 +1173,8 @@ Makie implementation of [`plot_combined_analysis`](@ref).
 - `save_path`: Directory path to save files (default: nothing)
 - `is_save`: Save plots to files (default: false)
 - `cl_over_cd`: Plot CL/CD vs angle instead of CL vs CD (default: true)
-- `angle_of_attack_for_spanwise_distribution`: AoA for spanwise plots (default: 5.0)
+- `angle_of_attack_for_spanwise_distribution`: AoA in degrees to solve the spanwise plots
+  at, or `nothing` to draw `results` (default: 5.0)
 - `show_title`: Whether to draw the overall title (default: true)
 """
 function VortexStepMethod.plot_combined_analysis(
@@ -1244,7 +1250,7 @@ function VortexStepMethod.plot_combined_analysis(
 
     # Compute spanwise results for each solver
     if isnothing(angle_of_attack_for_spanwise_distribution)
-        spanwise_list = map(spanwise_curves, results_list)
+        spanwise_list = map(spanwise_curves, results_list, solvers, body_aeros)
         angle_suffix = ""
     else
         α_span = deg2rad(angle_of_attack_for_spanwise_distribution)
@@ -1254,7 +1260,7 @@ function VortexStepMethod.plot_combined_analysis(
             omega_old = copy(ba.omega)
             set_va!(ba, [cos(α_span) * cos(β_span), sin(β_span),
                 sin(α_span)] * va)
-            curves = spanwise_curves(VortexStepMethod.solve_with_analysis!(s, ba))
+            curves = spanwise_curves(solve!(s, ba), s, ba)
             set_va!(ba, va_vec_old, omega_old)
             return curves
         end

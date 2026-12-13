@@ -236,8 +236,11 @@ end
 
         forces_only = Solver(wing.n_panels, wing.n_unrefined_sections;
             is_only_f_and_gamma_output=true)
-        fig = combined(forces_only, body_aero, solve!(forces_only, body_aero))
-        @test isapprox(only(drawn_lift(fig)), expected[1]; rtol=1e-3)
+        for (angle, lift) in ((nothing, given), (5.0, expected[1]))
+            fig = combined(forces_only, body_aero, solve!(forces_only, body_aero);
+                angle_of_attack_for_spanwise_distribution=angle)
+            @test isapprox(only(drawn_lift(fig)), lift; rtol=1e-3)
+        end
     end
 
     @testset "show_title=false hides the title but still names the file" begin

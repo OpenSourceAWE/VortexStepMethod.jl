@@ -440,8 +440,7 @@ function calc_forces!(solver::Solver{P, U, T}, body_aero::BodyAerodynamics;
         end
         width_dist[i] = panel.width
 
-        va_vec = matrix_row(solver.sol.va_vec_dist, i)
-        alpha_geometric_dist[i] = iszero(va_vec) ? NaN : inflow_angle(va_vec,
+        alpha_geometric_dist[i] = inflow_angle(matrix_row(solver.sol.va_vec_dist, i),
             matrix_row(solver.sol._y_airf_dist, i), matrix_row(solver.sol._z_airf_dist, i))
     end
 
@@ -682,15 +681,13 @@ function analysis_fields!(sol::VSMSolution, body_aero::BodyAerodynamics, density
 end
 
 """
-    solve_with_analysis!(solver::Solver, body_aero::BodyAerodynamics,
-                         gamma_distribution=nothing)
+    fill_skipped_analysis!(sol::VSMSolution, solver::Solver, body_aero::BodyAerodynamics)
 
-[`solve!`](@ref) that fills the analysis fields of the returned [`VSMSolution`](@ref) also
-when the solver's `is_only_f_and_gamma_output` is set.
+Fill the analysis fields of `sol`, which `solver` solved on `body_aero`, where the solver's
+`is_only_f_and_gamma_output` made [`solve!`](@ref) skip them. Returns `sol`.
 """
-function solve_with_analysis!(solver::Solver, body_aero::BodyAerodynamics,
-        gamma_distribution=nothing)
-    sol = solve!(solver, body_aero, gamma_distribution)
+function fill_skipped_analysis!(sol::VSMSolution, solver::Solver,
+        body_aero::BodyAerodynamics)
     solver.is_only_f_and_gamma_output &&
         analysis_fields!(sol, body_aero, solver.density, solver.reference_point)
     return sol
@@ -1000,8 +997,6 @@ function gamma_loop!(
     solver.lr.converged   = false
     solver.lr.physical    = true
     n_panels    = length(body_aero.panels)
-    solver.lr.alpha_dist .= body_aero.alpha_dist
-    solver.lr.v_rel_dist .= body_aero.v_rel_dist
     
     va_magw_dist             = solver.cache[1][solver.lr.v_rel_dist]
     gamma                    = solver.cache[2][solver.lr.gamma_new]

@@ -123,7 +123,8 @@ function generate_polar_data(
         set_va!(body_aero,
             [cos(α) * cos(β), sin(β), sin(α)] * va)
 
-        sol = solve_with_analysis!(solver, body_aero, gamma_distribution[i, :])
+        sol = fill_skipped_analysis!(
+            solve!(solver, body_aero, gamma_distribution[i, :]), solver, body_aero)
 
         cl[i] = sol.cl
         cd[i] = sol.cd

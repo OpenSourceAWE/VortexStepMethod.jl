@@ -37,7 +37,6 @@ update_effective_angle_of_attack!
 induced_velocity_at
 attached_trailed_loads
 panel_force_moment
-calculate_stall_angle_list
 wing_span_flip
 spanwise_extent
 calculate_circulation_distribution_elliptical_wing
@@ -67,7 +66,7 @@ spanwise_flow_drag
 panel_force_directions
 prescribed_va_directions
 analysis_fields!
-solve_with_analysis!
+fill_skipped_analysis!
 find_center_of_pressure!
 compute_panel_center_of_pressures!
 panel_moment
