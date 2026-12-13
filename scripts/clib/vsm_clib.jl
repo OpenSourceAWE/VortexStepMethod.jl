@@ -22,7 +22,6 @@ end
 
 const SETTINGS = v3_settings()
 const N_PANELS = SETTINGS.wings[1].n_panels
-const REFERENCE_POINT = [0.422646, 0.0, 9.3667]
 
 """
     v3_kite() -> body_aero
@@ -79,7 +78,14 @@ function wing_from_arrays(le::AbstractMatrix{Float64}, te::AbstractMatrix{Float6
 end
 
 const BODY_AERO = Ref(wing_from_arrays(wing_arrays(v3_kite())...))
-const SOLVER = Solver(SETTINGS; reference_point=REFERENCE_POINT)
+
+"""
+The solver of [`SETTINGS`](@ref), but at the default tolerance and the fastest relaxation
+factor that converges without a retry on the V3 kite at 0-10° angle of attack.
+"""
+const SOLVER = Solver(SETTINGS; relaxation_factor=0.035, rtol=1e-5,
+    reference_point=[0.422646, 0.0, 9.3667])
+
 const N_SECTIONS = VortexStepMethod.n_unrefined_sections(BODY_AERO[])
 const N_RESULTS = 6 + N_SECTIONS
 
