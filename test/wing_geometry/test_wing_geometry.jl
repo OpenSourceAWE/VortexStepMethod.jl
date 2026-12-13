@@ -50,7 +50,7 @@ end
     end
 
     @testset "Vector polar data" begin
-        wing = Wing(2; remove_nan=true)
+        wing = Wing(2; remove_nan=true, aero_model=POLAR_VECTORS)
         
         # Create vector data with NaNs
         alpha = range(-10, 10, 21)
@@ -76,7 +76,7 @@ end
     end
 
     @testset "Matrix polar data" begin
-        wing = Wing(2)
+        wing = Wing(2; aero_model=POLAR_MATRICES)
         
         # Create matrix data with NaNs
         alpha = collect(range(-10, 10, 21))
@@ -117,13 +117,8 @@ end
         polar_left = (alpha, delta, cl_left, cd_left, cm_left)
         polar_right = (copy(alpha), copy(delta), cl_right, cd_right, cm_right)
 
-        result = VortexStepMethod.calculate_new_aero_data(
-            (POLAR_MATRICES, POLAR_MATRICES),
-            (polar_left, polar_right),
-            1,
-            0.25,
-            0.75,
-        )
+        result = VortexStepMethod.calculate_new_aero_data(polar_left, polar_right, 0.25,
+            0.75)
 
         @test result[1] === alpha
         @test result[2] === delta
@@ -134,25 +129,15 @@ end
         bad_alpha_right = [-0.2, 0.05, 0.2]
         @test_throws(
             ArgumentError("Alpha steps must be identical."),
-            VortexStepMethod.calculate_new_aero_data(
-                (POLAR_MATRICES, POLAR_MATRICES),
-                (polar_left, (bad_alpha_right, delta, cl_right, cd_right, cm_right)),
-                1,
-                0.5,
-                0.5,
-            )
+            VortexStepMethod.calculate_new_aero_data(polar_left,
+                (bad_alpha_right, delta, cl_right, cd_right, cm_right), 0.5, 0.5)
         )
 
         bad_delta_right = [-0.1, 0.15]
         @test_throws(
             ArgumentError("Delta steps must be identical."),
-            VortexStepMethod.calculate_new_aero_data(
-                (POLAR_MATRICES, POLAR_MATRICES),
-                (polar_left, (copy(alpha), bad_delta_right, cl_right, cd_right, cm_right)),
-                1,
-                0.5,
-                0.5,
-            )
+            VortexStepMethod.calculate_new_aero_data(polar_left,
+                (copy(alpha), bad_delta_right, cl_right, cd_right, cm_right), 0.5, 0.5)
         )
     end
 
@@ -347,7 +332,7 @@ end
         c_mid = lei_poly_coeffs(2.0, 0.5)
         c_root = lei_poly_coeffs(4.0, 1.0)
 
-        wing = Wing(n_panels; spanwise_distribution=LINEAR)
+        wing = Wing(n_panels; spanwise_distribution=LINEAR, aero_model=POLY)
         add_section!(wing, [0.0, span/2, 0.0], [-1.0, span/2, 0.0], POLY, c_tip)
         add_section!(wing, [0.0, 0.0, 0.0], [-1.0, 0.0, 0.0], POLY, c_mid)
         add_section!(wing, [0.0, -span/2, 0.0], [-1.0, -span/2, 0.0], POLY, c_root)
@@ -403,7 +388,8 @@ end
         left_aero = (collect(alpha), [1.0, 1.2, 1.4], [0.1, 0.11, 0.12], [0.01, 0.02, 0.03])
         right_aero = (collect(alpha), [3.0, 3.2, 3.4], [0.3, 0.31, 0.32], [0.03, 0.04, 0.05])
 
-        wing = Wing(4; spanwise_distribution=LINEAR, use_prior_polar=true)
+        wing = Wing(4; spanwise_distribution=LINEAR, use_prior_polar=true,
+            aero_model=POLAR_VECTORS)
         add_section!(wing, [0.0, 1.0, 0.0], [1.0, 1.0, 0.0], POLAR_VECTORS, left_aero)
         add_section!(wing, [0.0, -1.0, 0.0], [1.0, -1.0, 0.0], POLAR_VECTORS, right_aero)
         refine!(wing)
@@ -420,7 +406,8 @@ end
         @test wing.refined_sections[3].aero_data == baseline_section_aero
         @test !isapprox(wing.refined_sections[1].LE_point[1], baseline_le[1])
 
-        wing_no_reuse = Wing(4; spanwise_distribution=LINEAR, use_prior_polar=false)
+        wing_no_reuse = Wing(4; spanwise_distribution=LINEAR, use_prior_polar=false,
+            aero_model=POLAR_VECTORS)
         add_section!(wing_no_reuse, [0.0, 1.0, 0.0], [1.0, 1.0, 0.0], POLAR_VECTORS, left_aero)
         add_section!(wing_no_reuse, [0.0, -1.0, 0.0], [1.0, -1.0, 0.0], POLAR_VECTORS, right_aero)
         refine!(wing_no_reuse)
@@ -446,7 +433,8 @@ end
         scales = [1.0, 2.0, 10.0, 4.0, 5.0]
 
         function fine_wing(; use_prior_polar, tables=true)
-            wing = Wing(8; spanwise_distribution=LINEAR, use_prior_polar)
+            wing = Wing(8; spanwise_distribution=LINEAR, use_prior_polar,
+                aero_model=POLAR_VECTORS)
             for (y, scale) in zip(span_ys, scales)
                 add_section!(wing, [0.0, y, 0.0], [1.0, y, 0.0], POLAR_VECTORS,
                              polar, tables ? surface_table(scale) : nothing)

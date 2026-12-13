@@ -14,6 +14,7 @@
 
 ### Changed
 
+- BREAKING: a `Wing` holds sections of one `AeroModel`, chosen when it is built: `Wing(n_panels; aero_model=POLAR_VECTORS)`. `add_section!` with a model other than the wing's throws an `ArgumentError`; `Wing(n_panels)` still builds an `INVISCID` wing. `Section` and `Wing` carry the type of their aero data as a type parameter, and `section.aero_model` is read from it. A wing built from arrays is now statically typed from `add_section!` through `refine!` to `BodyAerodynamics`, so it compiles under `juliac --trim`; `vsm_set_wing` in `scripts/clib` passes one into the C library.
 - BREAKING: `solve` and `calculate_results` are removed; use `solve!`, which returns the
   solver's `VSMSolution`. `solve` started every solve handed no circulation from the
   initial distribution; a `Solver` built with `use_gamma_prev=false` does the same. Keys

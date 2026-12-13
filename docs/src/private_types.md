@@ -7,7 +7,9 @@ CurrentModule = VortexStepMethod
 ### Wing Geometry, Panel and Aerodynamics
 ```@docs
 Panel
-ScanKnots
+PolarKnots
+GridInterp1D
+GridInterp2D
 KulfanParameters
 PanelProperties
 Filament
@@ -17,6 +19,10 @@ SemiInfiniteFilament
 
 ### Aerodynamic model constants
 ```@docs
+PolyData
+PolarVectorData
+PolarMatrixData
+AERO_DATA_TYPES
 LEI_AIRFOIL_BREUKELS
 SCAN_KNOT_MAX
 ```

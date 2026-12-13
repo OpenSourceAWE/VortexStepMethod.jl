@@ -12,7 +12,7 @@ function scaled_wing_aero(scale)
     chord, span = 1.5scale, 6.0scale
     alpha_range = deg2rad.([-10.0, 0.0, 10.0])
     polar = (alpha_range, [-0.6, 0.4, 1.4], fill(0.02, 3), fill(-0.08, 3))
-    wing = Wing(10)
+    wing = Wing(10; aero_model=POLAR_VECTORS)
     add_section!(wing, [0.0, span / 2, 0.0], [chord, span / 2, 0.0], POLAR_VECTORS, polar)
     add_section!(wing, [0.0, -span / 2, 0.0], [chord, -span / 2, 0.0], POLAR_VECTORS,
                  polar)

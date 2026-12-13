@@ -10,7 +10,8 @@ from pathlib import Path
 import numpy as np
 
 LIBRARY = Path(__file__).parent / "build" / "bundle" / "lib" / "libvsm.so"
-FAILURES = {1: "the circulation did not converge", 2: "Julia threw an error"}
+FAILURES = {1: "the circulation did not converge", 2: "Julia threw an error",
+            3: "the library was built for another number of sections"}
 
 
 def load_library(path=LIBRARY):

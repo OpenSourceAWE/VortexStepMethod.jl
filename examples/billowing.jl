@@ -53,6 +53,7 @@ section_rows = geom_data["wing_sections"]["data"]
 function build_wing(; distribution=SPLIT_PROVIDED,
                       billowing_percentage=0.0)
     wing = Wing(n_panels;
+        aero_model=POLAR_VECTORS,
         spanwise_distribution=distribution,
         billowing_percentage=billowing_percentage)
     for row in section_rows

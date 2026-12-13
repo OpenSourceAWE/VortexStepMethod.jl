@@ -38,7 +38,7 @@ function median_times(solvers, body_aero, alphas)
     return 1e3 .* vec(median(seconds; dims=2))
 end
 
-body_aero, _ = VSMCLib.v3_kite()
+body_aero = VSMCLib.v3_kite()
 new_solver(; kwargs...) = Solver(length(body_aero.panels),
     VortexStepMethod.n_unrefined_sections(body_aero); kwargs...)
 cold_solvers = [new_solver(; settings..., use_gamma_prev=false) for (_, settings) in loops]

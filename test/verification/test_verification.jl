@@ -40,7 +40,7 @@ function wing_from_coordinates(coordinates, aero_model, aero_data=nothing;
                                n_panels=size(coordinates, 1) ÷ 2 - 1,
                                spanwise_distribution=UNCHANGED)
     ordered = flip_created_coord_in_pairs(coordinates)
-    wing = Wing(n_panels; spanwise_distribution)
+    wing = Wing(n_panels; spanwise_distribution, aero_model)
     for i in 1:2:size(ordered, 1)
         add_section!(wing, ordered[i, :], ordered[i + 1, :], aero_model, aero_data)
     end

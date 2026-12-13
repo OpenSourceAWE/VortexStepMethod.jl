@@ -21,7 +21,7 @@ sections on the +y side carry `polar_pos_y` and whose two on the -y side carry
 `polar_neg_y`.
 """
 function solve_three_panel_wing(aero_model, polar_pos_y=nothing, polar_neg_y=polar_pos_y)
-    wing = Wing(3)
+    wing = Wing(3; aero_model)
     for (y, polar) in ((1.5, polar_pos_y), (0.5, polar_pos_y),
                        (-0.5, polar_neg_y), (-1.5, polar_neg_y))
         add_section!(wing, [0.0, y, 0.0], [1.0, y, 0.0], aero_model, polar)

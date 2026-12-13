@@ -4,16 +4,15 @@ using Statistics
 using VortexStepMethod
 using VortexStepMethod.AirfoilAero
 using VortexStepMethod: Panel, Section, calculate_cl, calculate_cd, calculate_cm,
-                        set_polar!, panel_interp_types, init_aero!
+                        set_polar!, panel_type, init_aero!
 
 """Panels carrying the interpolations a `POLAR_VECTORS` table is rewritten into."""
 function polar_panels(n_panels; n_samples=5)
     alphas = collect(range(deg2rad(-6.0), deg2rad(6.0), n_samples))
     data = (alphas, zeros(n_samples), fill(0.01, n_samples), zeros(n_samples))
     section = Section([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], POLAR_VECTORS, data)
-    CL, CD, CM, CP = panel_interp_types(section, true)
     return map(1:n_panels) do _
-        panel = Panel{Float64, CL, CD, CM, CP}()
+        panel = panel_type(section, true)()
         init_aero!(panel, section, section)
         panel
     end
@@ -169,8 +168,7 @@ end
     grid = [0.1 * i for i in 1:na, _ in 1:nd]
     data = (alpha, delta, grid, fill(0.02, na, nd), fill(-0.05, na, nd))
     section = Section([0.0, 0.0, 0.0], [1.0, 0.0, 0.0], POLAR_MATRICES, data)
-    CL, CD, CM, CP = panel_interp_types(section, true)
-    panel = Panel{Float64, CL, CD, CM, CP}()
+    panel = panel_type(section, true)()
     init_aero!(panel, section, section)
 
     knots = collect(deg2rad.(-12.0:3.0:12.0))
