@@ -8,7 +8,8 @@ using VortexStepMethod
     v3_kite() -> (body_aero, solver)
 
 The TU Delft V3 kite at its inflow and its solver, as
-`data/TUDELFT_V3_KITE/vsm_settings.yaml` sets them.
+`data/TUDELFT_V3_KITE/vsm_settings.yaml` sets them, but at the default tolerance and the
+fastest relaxation factor that converges without a retry at 0-10° angle of attack.
 """
 function v3_kite()
     package_dir = dirname(dirname(@__DIR__))
@@ -20,7 +21,8 @@ function v3_kite()
     refine!(wing)
     body_aero = BodyAerodynamics([wing])
     set_va!(body_aero, settings)
-    solver = Solver(settings; reference_point=[0.422646, 0.0, 9.3667])
+    solver = Solver(settings; relaxation_factor=0.035, rtol=1e-5,
+        reference_point=[0.422646, 0.0, 9.3667])
     return body_aero, solver
 end
 
