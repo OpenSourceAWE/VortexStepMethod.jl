@@ -10,7 +10,11 @@ Struct for storing the solution of the [`solve!`](@ref) function. Must contain a
 
 # Attributes
 - `width_dist`::Vector{Float64}: Width of the panels [m]
-- `alpha_dist`::Vector{Float64}: Angle of attack of each panel relative to the apparent wind [rad]
+- `panel_area_dist`::Vector{Float64}: Area of the panels [m²]
+- `alpha_dist`::Vector{Float64}: Effective angle of attack of each panel, induced velocity
+  included; at its aerodynamic center with `correct_aoa`, else `alpha_uncorrected` [rad]
+- `alpha_geometric_dist`::Vector{Float64}: Angle of attack of each panel relative to its
+  own inflow, without induced velocity [rad]
 - cl_dist::Vector{Float64}: Lift coefficients of the panels [-]
 - cd_dist::Vector{Float64}: Drag coefficients of the panels [-]
 - cm_dist::Vector{Float64}: Pitching moment coefficients of the panels [-]
@@ -29,8 +33,8 @@ Struct for storing the solution of the [`solve!`](@ref) function. Must contain a
 - `cl`, `cd`, `cs`¹: `lift`, `drag` and `side` divided by `q_ref * projected_area` [-]
 - `cl_distribution`, `cd_distribution`, `cs_distribution`¹::Vector{Float64}: Panel force
   along the lift, drag and side directions of the panel's own inflow, divided by its
-  dynamic pressure and area [-], `NaN` on a panel without inflow; unlike `cl_dist` and
-  `cd_dist`, these include every force term
+  dynamic pressure and area [-]; unlike `cl_dist` and `cd_dist`, these include every
+  force term
 - `alpha_uncorrected`::Vector{Float64}: Angle of attack of each panel at its evaluation
   point, before the aerodynamic-center correction [rad]
 - `va_ref_vec`::MVec3: Area-weighted reference inflow velocity [m/s]
@@ -436,8 +440,7 @@ function calc_forces!(solver::Solver{P, U, T}, body_aero::BodyAerodynamics;
         end
         width_dist[i] = panel.width
 
-        va_vec = matrix_row(solver.sol.va_vec_dist, i)
-        alpha_geometric_dist[i] = iszero(va_vec) ? NaN : inflow_angle(va_vec,
+        alpha_geometric_dist[i] = inflow_angle(matrix_row(solver.sol.va_vec_dist, i),
             matrix_row(solver.sol._y_airf_dist, i), matrix_row(solver.sol._z_airf_dist, i))
     end
 
@@ -675,6 +678,19 @@ function analysis_fields!(sol::VSMSolution, body_aero::BodyAerodynamics, density
     sol.lift, sol.drag, sol.side = lift, drag, side
     sol.cl, sol.cd, sol.cs = lift / q_area_ref, drag / q_area_ref, side / q_area_ref
     return nothing
+end
+
+"""
+    fill_skipped_analysis!(sol::VSMSolution, solver::Solver, body_aero::BodyAerodynamics)
+
+Fill the analysis fields of `sol`, which `solver` solved on `body_aero`, where the solver's
+`is_only_f_and_gamma_output` made [`solve!`](@ref) skip them. Returns `sol`.
+"""
+function fill_skipped_analysis!(sol::VSMSolution, solver::Solver,
+        body_aero::BodyAerodynamics)
+    solver.is_only_f_and_gamma_output &&
+        analysis_fields!(sol, body_aero, solver.density, solver.reference_point)
+    return sol
 end
 
 @inline @inbounds function calc_norm_dist!(va_dist, va_vec_dist)
@@ -981,8 +997,6 @@ function gamma_loop!(
     solver.lr.converged   = false
     solver.lr.physical    = true
     n_panels    = length(body_aero.panels)
-    solver.lr.alpha_dist .= body_aero.alpha_dist
-    solver.lr.v_rel_dist .= body_aero.v_rel_dist
     
     va_magw_dist             = solver.cache[1][solver.lr.v_rel_dist]
     gamma                    = solver.cache[2][solver.lr.gamma_new]

@@ -43,13 +43,31 @@ function drawn_titles(fig)
     return titles
 end
 
+"""
+    drawn_lift(fig) -> Vector{Vector{Float64}}
+
+Values of each line on the "CL Distribution" axis of a `plot_combined_analysis` figure.
+"""
+function drawn_lift(fig)
+    ax = only(filter(fig.content) do block
+        block isa Axis && startswith(block.title[], "CL Distribution")
+    end)
+    return [last.(line[1][]) for line in ax.scene.plots if line isa Lines]
+end
+
+"""
+    va_vec_at(alpha_deg)
+
+Apparent wind of 20 m/s at `alpha_deg` [deg] without sideslip.
+"""
+va_vec_at(alpha_deg) = 20.0 .* [cosd(alpha_deg), 0.0, sind(alpha_deg)]
+
 global ram_wing = ram_air_matrix_wing(; n_panels=20, n_sections=4,
                           alpha_range=deg2rad.(-1:1.0:1),
                           delta_range=deg2rad.(-1:1.0:1))
 
-function create_body_aero(; aero_model=INVISCID, aero_data=nothing)
+function create_body_aero(; aero_model=INVISCID, aero_data=nothing, span=20.0)
     n_panels = 20          # Number of panels
-    span = 20.0            # Wing span [m]
     chord = 1.0            # Chord length [m]
     va = 20.0              # Magnitude of inflow velocity [m/s]
     alpha_deg = 30.0       # Angle of attack [degrees]
@@ -193,6 +211,38 @@ end
         cl_over_cd=false
     )
     @test fig isa Figure
+
+    @testset "plot_combined_analysis draws the spanwise lift of each solution" begin
+        half_body = create_body_aero(; span=10.0)
+        shared = Solver(wing.n_panels, wing.n_unrefined_sections)
+        lift_of(body) = copy(solve!(shared, body).cl_distribution)
+        set_va!(body_aero, va_vec_at(5.0))
+        set_va!(half_body, va_vec_at(5.0))
+        expected = [lift_of(body_aero), lift_of(half_body)]
+        @test !isapprox(expected[1], expected[2]; rtol=0.01)
+
+        combined(solver, bodies, results; kwargs...) = plot_combined_analysis(solver,
+            bodies, results; angle_range=[0.0, 5.0], va=20.0, is_show=false, kwargs...)
+        fig = combined([shared, shared], [body_aero, half_body], [shared.sol, shared.sol];
+            labels=["full", "half"], angle_of_attack_for_spanwise_distribution=5.0)
+        @test isapprox(drawn_lift(fig), expected; rtol=1e-3)
+
+        # without an angle, the solution it is given is drawn
+        set_va!(body_aero, va_vec_at(8.0))
+        given = lift_of(body_aero)
+        fig = combined(shared, body_aero, shared.sol;
+            angle_of_attack_for_spanwise_distribution=nothing)
+        @test isapprox(only(drawn_lift(fig)), given; rtol=1e-6)
+
+        forces_only = Solver(wing.n_panels, wing.n_unrefined_sections;
+            is_only_f_and_gamma_output=true)
+        for (angle, lift) in ((nothing, given), (5.0, expected[1]))
+            set_va!(body_aero, va_vec_at(8.0))
+            fig = combined(forces_only, body_aero, solve!(forces_only, body_aero);
+                angle_of_attack_for_spanwise_distribution=angle)
+            @test isapprox(only(drawn_lift(fig)), lift; rtol=1e-3)
+        end
+    end
 
     @testset "show_title=false hides the title but still names the file" begin
         fig = plot_geometry(body_aero, "Hidden geometry"; is_show=false)

@@ -77,6 +77,6 @@ solver_settings:
   use_gamma_prev: false # avoid delayed stall predictions
 
   # --- Output Control ---
-  calc_only_f_and_gamma: false # true=compute only forces & circulation
+  calc_only_f_and_gamma: false # skip the analysis fields of VSMSolution
 
   correct_aoa: false

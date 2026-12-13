@@ -37,7 +37,6 @@ update_effective_angle_of_attack!
 induced_velocity_at
 attached_trailed_loads
 panel_force_moment
-calculate_stall_angle_list
 wing_span_flip
 spanwise_extent
 calculate_circulation_distribution_elliptical_wing
@@ -67,6 +66,7 @@ spanwise_flow_drag
 panel_force_directions
 prescribed_va_directions
 analysis_fields!
+fill_skipped_analysis!
 find_center_of_pressure!
 compute_panel_center_of_pressures!
 panel_moment
@@ -303,6 +303,7 @@ plot_line_segment_makie!
 set_axes_equal_makie!
 polar_style
 widen_flat_ylims!
+spanwise_curves
 map_airfoil_3d
 fitted_airfoil_3d
 generated_slices

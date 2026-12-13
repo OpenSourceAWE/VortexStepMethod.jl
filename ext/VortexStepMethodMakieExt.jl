@@ -762,7 +762,8 @@ Makie implementation of [`plot_distribution`](@ref).
 
 # Arguments
 - `y_coordinates_list`: List of spanwise coordinates
-- `results_list`: List of [`VSMSolution`](@ref)s
+- `results_list`: List of [`VSMSolution`](@ref)s, each from a solver of its own that does
+  not set `calc_only_f_and_gamma`, which would leave CL and CD out of date
 - `label_list`: List of labels for different results
 
 # Keyword arguments
@@ -1112,6 +1113,25 @@ function VortexStepMethod.plot_polar_data(body_aero::BodyAerodynamics;
 end
 
 """
+    spanwise_curves(sol::VSMSolution, solver, body_aero)
+
+Copies of the panel distributions of `sol`, which `solver` solved on `body_aero`, that
+[`plot_combined_analysis`](@ref) draws, angles in degrees.
+"""
+function spanwise_curves(sol::VSMSolution, solver, body_aero)
+    VortexStepMethod.fill_skipped_analysis!(sol, solver, body_aero)
+    return (
+        cl=copy(sol.cl_distribution),
+        cd=copy(sol.cd_distribution),
+        gamma=copy(sol.gamma_distribution),
+        alpha_geometric=rad2deg.(sol.alpha_geometric_dist),
+        alpha_at_ac=rad2deg.(sol.alpha_dist),
+        alpha_uncorrected=rad2deg.(sol.alpha_uncorrected),
+        force=copy(sol.f_body_3D),
+    )
+end
+
+"""
     plot_combined_analysis(solver, body_aero, results;
                           solver_label="VSM",
                           angle_range=range(0,20,length=20),
@@ -1130,7 +1150,8 @@ Makie implementation of [`plot_combined_analysis`](@ref).
 - `solver`: Aerodynamic solver
 - `body_aero`: BodyAerodynamics object
 - `results`: [`VSMSolution`](@ref) of each solver, used for the spanwise plots when
-  `angle_of_attack_for_spanwise_distribution` is `nothing`
+  `angle_of_attack_for_spanwise_distribution` is `nothing`. A solver returns the same
+  solution from every solve, so each result then needs a solver of its own.
 
 # Keyword arguments
 - `labels`: Optional label string or label vector. If a vector with length
@@ -1152,7 +1173,8 @@ Makie implementation of [`plot_combined_analysis`](@ref).
 - `save_path`: Directory path to save files (default: nothing)
 - `is_save`: Save plots to files (default: false)
 - `cl_over_cd`: Plot CL/CD vs angle instead of CL vs CD (default: true)
-- `angle_of_attack_for_spanwise_distribution`: AoA for spanwise plots (default: 5.0)
+- `angle_of_attack_for_spanwise_distribution`: AoA in degrees to solve the spanwise plots
+  at, or `nothing` to draw `results` (default: 5.0)
 - `show_title`: Whether to draw the overall title (default: true)
 """
 function VortexStepMethod.plot_combined_analysis(
@@ -1227,18 +1249,23 @@ function VortexStepMethod.plot_combined_analysis(
     va_vec = getfield(first_body, :va_vec)
 
     # Compute spanwise results for each solver
-    results_spanwise_list = copy(results_list)
-    if !isnothing(angle_of_attack_for_spanwise_distribution)
+    if isnothing(angle_of_attack_for_spanwise_distribution)
+        spanwise_list = map(spanwise_curves, results_list, solvers, body_aeros)
+        angle_suffix = ""
+    else
         α_span = deg2rad(angle_of_attack_for_spanwise_distribution)
         β_span = deg2rad(side_slip)
-        for (i, (s, ba)) in enumerate(zip(solvers, body_aeros))
+        spanwise_list = map(solvers, body_aeros) do s, ba
             va_vec_old = copy(getfield(ba, :va_vec))
             omega_old = copy(ba.omega)
             set_va!(ba, [cos(α_span) * cos(β_span), sin(β_span),
                 sin(α_span)] * va)
-            results_spanwise_list[i] = solve!(s, ba)
+            curves = spanwise_curves(solve!(s, ba), s, ba)
             set_va!(ba, va_vec_old, omega_old)
+            return curves
         end
+        aoa_span = round(angle_of_attack_for_spanwise_distribution, digits=1)
+        angle_suffix = " (α=$aoa_span)"
     end
 
     # [1,1] Wing Geometry
@@ -1337,47 +1364,39 @@ function VortexStepMethod.plot_combined_analysis(
     end
 
     # [2,1] Spanwise Distributions (3×3 grid)
-    y_coords = [panel.aero_center[2] for panel in first_body.panels]
-
-    aoa_span = round(angle_of_attack_for_spanwise_distribution, digits=1)
-
-    ax_cl = Axis(fig[2, 1][1, 1], title="CL Distribution (α=$aoa_span)",
+    ax_cl = Axis(fig[2, 1][1, 1], title="CL Distribution$angle_suffix",
         xlabel="Spanwise position y[m]", ylabel="CL")
-    ax_cd = Axis(fig[2, 1][1, 2], title="CD Distribution (α=$aoa_span)",
+    ax_cd = Axis(fig[2, 1][1, 2], title="CD Distribution$angle_suffix",
         xlabel="Spanwise position y[m]", ylabel="CD")
-    ax_gamma = Axis(fig[2, 1][1, 3], title="Γ Distribution (α=$aoa_span)",
+    ax_gamma = Axis(fig[2, 1][1, 3], title="Γ Distribution$angle_suffix",
         xlabel="Spanwise position y[m]", ylabel="Γ")
-    ax_alpha_geo = Axis(fig[2, 1][2, 1], title="α Geometric (α=$aoa_span)",
+    ax_alpha_geo = Axis(fig[2, 1][2, 1], title="α Geometric$angle_suffix",
         xlabel="Spanwise position y[m]", ylabel="α (deg)")
-    ax_alpha_ac = Axis(fig[2, 1][2, 2], title="α at 1/4c aero center (α=$aoa_span)",
+    ax_alpha_ac = Axis(fig[2, 1][2, 2], title="α at 1/4c aero center$angle_suffix",
         xlabel="Spanwise position y[m]", ylabel="α (deg)")
-    ax_alpha_unc = Axis(fig[2, 1][2, 3], title="α at 3/4c uncorrected (α=$aoa_span)",
+    ax_alpha_unc = Axis(fig[2, 1][2, 3], title="α at 3/4c uncorrected$angle_suffix",
         xlabel="Spanwise position y[m]", ylabel="α (deg)")
 
-    ax_fx = Axis(fig[2, 1][3, 1], title="Force x (α=$aoa_span)",
+    ax_fx = Axis(fig[2, 1][3, 1], title="Force x$angle_suffix",
         xlabel="Spanwise position y[m]", ylabel="Fx")
-    ax_fy = Axis(fig[2, 1][3, 2], title="Force y(α=$aoa_span)",
+    ax_fy = Axis(fig[2, 1][3, 2], title="Force y$angle_suffix",
         xlabel="Spanwise position y[m]", ylabel="Fy")
-    ax_fz = Axis(fig[2, 1][3, 3], title="Force z (α=$aoa_span)",
+    ax_fz = Axis(fig[2, 1][3, 3], title="Force z$angle_suffix",
         xlabel="Spanwise position y[m]", ylabel="Fz")
 
     colors = Makie.wong_colors()
-    for (si, (lbl, rs)) in enumerate(zip(solver_labels, results_spanwise_list))
+    for (si, (lbl, curves)) in enumerate(zip(solver_labels, spanwise_list))
         color = colors[mod1(si, length(colors))]
         y_si = [panel.aero_center[2] for panel in body_aeros[si].panels]
 
-        lines!(ax_cl, Vector(y_si), Vector(rs.cl_distribution); color)
-        lines!(ax_cd, Vector(y_si), Vector(rs.cd_distribution); color)
-        lines!(ax_gamma, Vector(y_si),
-            Vector(rs.gamma_distribution); label=lbl, color)
-        lines!(ax_alpha_geo, Vector(y_si),
-            rad2deg.(Vector(rs.alpha_geometric_dist)); color)
-        lines!(ax_alpha_ac, Vector(y_si),
-            rad2deg.(Vector(rs.alpha_dist)); color)
-        lines!(ax_alpha_unc, Vector(y_si),
-            rad2deg.(Vector(rs.alpha_uncorrected)); color)
+        lines!(ax_cl, y_si, curves.cl; color)
+        lines!(ax_cd, y_si, curves.cd; color)
+        lines!(ax_gamma, y_si, curves.gamma; label=lbl, color)
+        lines!(ax_alpha_geo, y_si, curves.alpha_geometric; color)
+        lines!(ax_alpha_ac, y_si, curves.alpha_at_ac; color)
+        lines!(ax_alpha_unc, y_si, curves.alpha_uncorrected; color)
         for (idx, ax) in enumerate((ax_fx, ax_fy, ax_fz))
-            lines!(ax, Vector(y_si), Vector(rs.f_body_3D[idx, :]); color)
+            lines!(ax, y_si, curves.force[idx, :]; color)
         end
     end
 
@@ -1385,7 +1404,8 @@ function VortexStepMethod.plot_combined_analysis(
         orientation=:horizontal, tellwidth=false, tellheight=true)
 
     # force y-limits
-    ylims!(ax_alpha_geo, -0.25 * aoa_span, 1.1 * aoa_span)
+    isnothing(angle_of_attack_for_spanwise_distribution) ||
+        ylims!(ax_alpha_geo, -0.25 * aoa_span, 1.1 * aoa_span)
 
     # [2,2] Polars (2×2 grid)
     polar_series = Tuple[]

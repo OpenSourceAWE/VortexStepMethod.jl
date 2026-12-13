@@ -87,7 +87,9 @@ Plot spanwise distributions of aerodynamic properties.
 
 # Arguments
 - `y_coordinates_list`: list of spanwise coordinate arrays
-- `results_list`: list of [`VSMSolution`](@ref)s from [`solve!`](@ref)
+- `results_list`: list of [`VSMSolution`](@ref)s from [`solve!`](@ref), each from a solver
+  of its own that does not set `calc_only_f_and_gamma`, which would leave CL and CD out of
+  date
 - `label_list`: list of labels for each result
 
 # Keyword arguments
@@ -125,7 +127,9 @@ Draw the geometry, the spanwise distributions and the polars in one figure.
 # Arguments
 - `solver`: solver or vector of solvers
 - `body_aero`: [`BodyAerodynamics`](@ref) object or vector thereof
-- `results`: [`VSMSolution`](@ref) (or vector of them) from [`solve!`](@ref)
+- `results`: [`VSMSolution`](@ref) (or vector of them) from [`solve!`](@ref), used for the
+  spanwise plots when `angle_of_attack_for_spanwise_distribution` is `nothing`. A solver
+  returns the same solution from every solve, so each result then needs a solver of its own.
 
 # Keyword arguments
 - `solver_label`: label string for the solver (backward-compatible alias for `labels`)
@@ -145,6 +149,8 @@ Draw the geometry, the spanwise distributions and the polars in one figure.
 - `save_path`: directory to save files (default: `nothing`)
 - `is_save`: whether to save (default: `false`)
 - `cl_over_cd`: plot CL/CD vs angle (default: `true`)
+- `angle_of_attack_for_spanwise_distribution`: AoA in degrees to solve the spanwise plots
+  at, or `nothing` to draw `results` (default: `5.0`)
 - `show_title`: draw the overall title (default: `true`)
 """
 function plot_combined_analysis end

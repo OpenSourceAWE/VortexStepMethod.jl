@@ -9,14 +9,6 @@ Main structure for calculating aerodynamic properties of bodies. Use the constru
 - `va_vec::MVec3` = zeros(MVec3): apparent wind vector [m/s], see: [`MVec3`](@ref)
 - `omega`::MVec3 = zeros(MVec3): A vector of the turn rates around the KA body axes
 - `reference_point`::MVec3 = zeros(MVec3): The point `omega` turns the body about [m]
-- `gamma_distribution`=zeros(Float64, P): A vector of the circulation
-                        of the velocity field; Length: Number of segments. [m²/s]
-- `alpha_uncorrected`=zeros(Float64, P): angles of attack per panel
-- `alpha_corrected`=zeros(Float64, P):   corrected angles of attack per panel
-- `stall_angle_list`=zeros(Float64, P):  stall angle per panel
-- `alpha_dist::MVector{P, Float64}` = zeros(Float64, P)
-- `v_rel_dist::MVector{P, Float64}` = zeros(Float64, P): norm of the relative velocity
-    crossed with the panel spanwise axis, |v_rel × y_airf| [m/s]
 - `pitch_rate_dist::MVector{P, Float64}` = zeros(Float64, P): rotation rate of each
     panel about its own spanwise axis, positive nose-up [rad/s]; set by
     [`set_va!`](@ref) and read when the solver has `flow_curvature` enabled
@@ -37,12 +29,6 @@ Main structure for calculating aerodynamic properties of bodies. Use the constru
     has_distributed_va::Bool = false
     omega::MVector{3, T} = zeros(MVector{3, T})
     reference_point::MVector{3, T} = zeros(MVector{3, T})
-    gamma_distribution::MVector{P, T} = zeros(MVector{P, T})
-    alpha_uncorrected::MVector{P, T} = zeros(MVector{P, T})
-    alpha_corrected::MVector{P, T} = zeros(MVector{P, T})
-    stall_angle_list::MVector{P, T} = zeros(MVector{P, T})
-    alpha_dist::MVector{P, T} = zeros(MVector{P, T})
-    v_rel_dist::MVector{P, T} = zeros(MVector{P, T})
     pitch_rate_dist::MVector{P, T} = zeros(MVector{P, T})
     work_vectors::NTuple{10, MVector{3, T}} = ntuple(_ -> zeros(MVector{3, T}), 10)
     AIC::Array{T, 3} = zeros(T, P, P, 3)
@@ -184,75 +170,6 @@ end
 end
 
 """
-    calculate_stall_angle_list(panels::Vector{<:Panel};
-                             begin_aoa=9.0,
-                             end_aoa=22.0,
-                             step_aoa=1.0,
-                             stall_angle_if_none_detected=50.0,
-                             cl_initial=-10.0)
-
-Calculate stall angles for each panel.
-
-Returns:
-    Vector{Float64}: Stall angles in radians
-"""
-function calculate_stall_angle_list(panels::Vector{<:Panel};
-                                  begin_aoa=9.0,
-                                  end_aoa=22.0,
-                                  step_aoa=1.0,
-                                  stall_angle_if_none_detected=50.0,
-                                  cl_initial=-10.0)
-    stall_angles = Vector{Float64}(undef, length(panels))
-    calculate_stall_angle_list!(stall_angles, panels;
-                                begin_aoa, end_aoa, step_aoa,
-                                stall_angle_if_none_detected, cl_initial)
-    return stall_angles
-end
-
-function calculate_stall_angle_list!(stall_angles::AbstractVector,
-                                     panels::Vector{<:Panel};
-                                     begin_aoa=9.0,
-                                     end_aoa=22.0,
-                                     step_aoa=1.0,
-                                     stall_angle_if_none_detected=50.0,
-                                     cl_initial=-10.0)
-
-    # Pre-compute range values to avoid allocation
-    n_steps = Int(floor((end_aoa - begin_aoa) / step_aoa)) + 1
-
-    for (idx, panel) in enumerate(panels)
-        # Default stall angle if none found
-        panel_stall = stall_angle_if_none_detected
-
-        # A table that stops short of the scan says nothing about a stall in it:
-        # past its end it is held flat, which is not a peak.
-        if panel.alpha_window > 0 &&
-           panel.alpha_ref + panel.alpha_window < deg2rad(begin_aoa)
-            stall_angles[idx] = panel_stall
-            continue
-        end
-
-        # Start with minimum cl
-        cl_old = cl_initial
-
-        # Find stall angle
-        for i in 0:(n_steps-1)
-            aoa = deg2rad(begin_aoa + i * step_aoa)
-            cl = calculate_cl(panel, aoa)
-            if cl < cl_old
-                panel_stall = aoa
-                break
-            end
-            cl_old = cl
-        end
-
-        stall_angles[idx] = panel_stall
-    end
-
-    return nothing
-end
-
-"""
     unrefined_section_range(body_aero::BodyAerodynamics, wing_idx)
 
 Indices of the unrefined sections of wing `wing_idx` in a distribution that runs over the
@@ -356,9 +273,6 @@ function reinit!(body_aero::BodyAerodynamics{P, W, T};
     body_aero.projected_area = sum(calculate_projected_area, body_aero.wings)
     isempty(body_aero.panels) && throw(ArgumentError("Cannot compute c_ref: body_aero has no panels."))
     body_aero.c_ref = maximum(panel.chord for panel in body_aero.panels)
-    calculate_stall_angle_list!(body_aero.stall_angle_list, body_aero.panels)
-    body_aero.alpha_dist .= 0.0
-    body_aero.v_rel_dist .= 0.0
     body_aero.AIC .= 0.0
     set_va!(body_aero, va_vec, omega)
     return nothing
@@ -644,33 +558,12 @@ end
                       x_cp[3] + λ*f_unit[3])
 end
 
-@inline function point_in_triangle(pt, v0, v1, v2; tol=1e-8)
-    uu = 0.0; uv = 0.0; vv = 0.0; wu = 0.0; wv = 0.0
-    @inbounds for k in 1:3
-        uk = v1[k] - v0[k]
-        vk = v2[k] - v0[k]
-        wk = pt[k] - v0[k]
-        uu += uk * uk
-        uv += uk * vk
-        vv += vk * vk
-        wu += wk * uk
-        wv += wk * vk
-    end
-
-    denom = uv * uv - uu * vv
-    abs(denom) < 1e-12 && return false
-
-    s = (uv * wv - vv * wu) / denom
-    t = (uv * wu - uu * wv) / denom
-    return (s >= -tol) && (t >= -tol) && (s + t <= 1 + tol)
-end
-
 @inline function point_in_quad(pt, corners)
-    return _point_in_triangle_col(pt, corners, 1, 2, 3) ||
-           _point_in_triangle_col(pt, corners, 1, 3, 4)
+    return point_in_triangle(pt, corners, 1, 2, 3) ||
+           point_in_triangle(pt, corners, 1, 3, 4)
 end
 
-@inline function _point_in_triangle_col(
+@inline function point_in_triangle(
     pt, corners, c0, c1, c2; tol=1e-8
 )
     uu = 0.0; uv = 0.0; vv = 0.0; wu = 0.0; wv = 0.0
