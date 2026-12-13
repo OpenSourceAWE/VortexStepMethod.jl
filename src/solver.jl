@@ -807,12 +807,13 @@ function solve_base!(solver::Solver{P, U, T}, body_aero::BodyAerodynamics, gamma
     @debug "Initial gamma_new: $gamma_initial"
     solver.lr.gamma_new .= gamma_initial
     # Run main iteration loop
-    gamma_loop!(solver, body_aero, panels, relaxation_factor; log)
+    warm_start = !isnothing(gamma_distribution)
+    gamma_loop!(solver, body_aero, panels, relaxation_factor; log, warm_start)
     # Try again with reduced relaxation factor if not converged
     if solver.solver_type == LOOP && !solver.lr.converged && relaxation_factor > 1e-3
         log && @warn "Running again with half the relaxation_factor = $(relaxation_factor/2)"
         solver.lr.gamma_new .= gamma_initial
-        gamma_loop!(solver, body_aero, panels, relaxation_factor/2; log)
+        gamma_loop!(solver, body_aero, panels, relaxation_factor/2; log, warm_start)
     end
 
     nothing
@@ -976,18 +977,18 @@ const VISCOSITY_RELAXATION = 0.02
 
 """
     apply_artificial_viscosity!(gamma, buffers::ViscosityBuffers, panels, alpha_dist,
-                                planform_area, factor)
+                                planform_area, factor; relaxation=VISCOSITY_RELAXATION)
 
 Apply one implicit Li/Gaunaa artificial-viscosity step to `gamma` in place and return the
 viscosity residual `max |(mu*_i - mu_i) (L gamma)_i|` [m²/s]. The viscosity the panels'
 angles call for is `mu*_i = max(0, -factor * planform_area * Cl'_i / width_i^2)`, with the
 local lift slope `Cl'_i` from [`local_lift_slope!`](@ref) evaluated at `alpha_dist`; the
-`mu_dist` of `buffers` moves the fraction [`VISCOSITY_RELAXATION`](@ref) towards it. When
-any `mu_i > 0`, `gamma` is replaced by the solution of `(I - diag(mu) L) gamma = gamma`,
-with `L` the spanwise Laplacian of `buffers` (see [`build_spanwise_laplacian!`](@ref)).
+`mu_dist` of `buffers` moves the fraction `relaxation` towards it. When any `mu_i > 0`,
+`gamma` is replaced by the solution of `(I - diag(mu) L) gamma = gamma`, with `L` the
+spanwise Laplacian of `buffers` (see [`build_spanwise_laplacian!`](@ref)).
 """
 function apply_artificial_viscosity!(gamma, buffers::ViscosityBuffers, panels, alpha_dist,
-        planform_area, factor)
+        planform_area, factor; relaxation=VISCOSITY_RELAXATION)
     (; laplacian, viscosity_matrix, lift_slope, mu_dist, gamma_target) = buffers
     n_panels = length(panels)
     local_lift_slope!(lift_slope, panels, alpha_dist)
@@ -997,7 +998,7 @@ function apply_artificial_viscosity!(gamma, buffers::ViscosityBuffers, panels, a
         mu_target = max(zero(eltype(mu_dist)),
                         -factor * planform_area * lift_slope[i] / panels[i].width^2)
         mu_change[i] = mu_target - mu_dist[i]
-        mu_dist[i] += VISCOSITY_RELAXATION * mu_change[i]
+        mu_dist[i] += relaxation * mu_change[i]
         mu_dist[i] > 0 && (any_stalled = true)
     end
     any_stalled || return zero(eltype(gamma))
@@ -1035,7 +1036,8 @@ end
 """
     gamma_loop!(solver::Solver, AIC_x::Matrix{Float64},
               AIC_y::Matrix{Float64}, AIC_z::Matrix{Float64},
-              panels::AbstractVector{<:Panel}, relaxation_factor::Float64; log=true)
+              panels::AbstractVector{<:Panel}, relaxation_factor::Float64; log=true,
+              warm_start=false)
 
 Main iteration loop for calculating circulation distribution.
 
@@ -1046,16 +1048,18 @@ Jacobian, backtracked until it reduces the residual.
 
 When `solver.is_with_artificial_viscosity` is set, the LOOP solver replaces the
 explicit target `F(gamma)` with the implicit Li/Gaunaa solution
-`(I - diag(mu) L) gamma = F(gamma)` before relaxation, with `mu` starting from zero and
-relaxed towards its post-stall value (see [`apply_artificial_viscosity!`](@ref)), and
-converges only once the viscosity residual is within the same tolerance.
+`(I - diag(mu) L) gamma = F(gamma)` before relaxation, with `mu` relaxed towards its
+post-stall value (see [`apply_artificial_viscosity!`](@ref)), and converges only once the
+viscosity residual is within the same tolerance. `mu` starts from zero, or with `warm_start`
+from the value the angles of the starting circulation call for.
 """
 function gamma_loop!(
     solver::Solver{P, U, T},
     body_aero::BodyAerodynamics,
     panels::AbstractVector{<:Panel},
     relaxation_factor;
-    log::Bool = true
+    log::Bool = true,
+    warm_start::Bool = false
 ) where {P, U, T}
     va_vec_dist = solver.sol.va_vec_dist
     chord_dist = solver.sol._chord_dist
@@ -1177,7 +1181,7 @@ function gamma_loop!(
     if solver.solver_type == LOOP
         planform_area = sum(i -> panels[i].width * chord_dist[i], 1:n_panels)
 
-        function f_loop!(gamma_new, gamma)
+        function f_loop!(gamma_new, gamma, viscosity_relaxation)
             gamma .= gamma_new
             update_gamma_candidate!(
                 gamma_new,
@@ -1202,7 +1206,8 @@ function gamma_loop!(
             )
             viscosity_residual = !solver.is_with_artificial_viscosity ? zero(T) :
                 apply_artificial_viscosity!(gamma_new, solver.viscosity, panels,
-                    solver.lr.alpha_dist, planform_area, solver.artificial_viscosity_factor)
+                    solver.lr.alpha_dist, planform_area, solver.artificial_viscosity_factor;
+                    relaxation=viscosity_relaxation)
 
             @. gamma_new = (1 - relaxation_factor) * gamma + relaxation_factor * gamma_new
             return viscosity_residual
@@ -1212,7 +1217,8 @@ function gamma_loop!(
         for i in 1:solver.max_iterations
             iters += 1
 
-            viscosity_residual = f_loop!(solver.lr.gamma_new, gamma)
+            viscosity_relaxation = warm_start && i == 1 ? 1.0 : VISCOSITY_RELAXATION
+            viscosity_residual = f_loop!(solver.lr.gamma_new, gamma, viscosity_relaxation)
 
             # Check convergence
             abs_gamma_new .= abs.(solver.lr.gamma_new)
