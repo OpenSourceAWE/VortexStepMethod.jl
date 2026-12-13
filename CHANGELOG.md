@@ -56,7 +56,9 @@
   2 % of the way to its post-stall value per iteration and converges once both the
   circulation and the viscosity settle: none of 2214 solves of an aspect ratio 4 flat plate
   with a tabulated polar (3 to 20 panels, 10° to 30°, cold and swept up and down) fail,
-  against 313 with v6.3.0's viscosity. Past stall a solve can reach a
+  against 313 with v6.3.0's viscosity. A solve handed a circulation starts from the
+  viscosity that circulation calls for, so restarting a stalled answer returns it; from zero
+  viscosity 24 of 738 went to another one. Past stall a solve can reach a
   different solution than before. `POLY` polars, whose lift jumps at ±20°, still fail there
   (#453).
   Solves take longer: about 1.2 times with no panel stalled, and 1.6 to 3.3 times past stall

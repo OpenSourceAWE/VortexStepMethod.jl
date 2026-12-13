@@ -415,6 +415,20 @@ end
     end
 end
 
+@testset "a stalled solve restarted from its own answer returns it" begin
+    wing = flat_plate_wing(; n_panels=12, span=4.0, model=POLAR_VECTORS,
+                           data=breukels_table())
+    body_aero = BodyAerodynamics([wing])
+    for alpha in 10.0:0.5:30.0
+        solver = Solver(wing.n_panels, wing.n_unrefined_sections; use_gamma_prev=true)
+        set_va!(body_aero, [10cosd(alpha), 0.0, 10sind(alpha)])
+        converged = copy(solve!(solver, body_aero).gamma_distribution)
+        restarted = solve!(solver, body_aero)
+        @test restarted.solver_status == FEASIBLE
+        @test isapprox(restarted.gamma_distribution, converged; rtol=1e-3)
+    end
+end
+
 @testset "solve! starts from the circulation it is handed" begin
     body_aero = BodyAerodynamics([poststall_wing])
     set_va!(body_aero, [10.0 * cosd(18), 0.0, 10.0 * sind(18)])
