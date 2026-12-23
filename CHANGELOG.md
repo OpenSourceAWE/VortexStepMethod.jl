@@ -4,6 +4,8 @@
 
 ### Added
 
+- `solve!(solver, body_aero; separation_start)` picks the stall branch: the solve settles from attached (1) or stalled (0) flow, one number or one per panel, to the same answer whatever circulation it starts from. `solve!(...; separation)` holds each panel's separation instead, and `sol.separation_dist` reports it after every solve. A solve given neither behaves as before.
+- A validation page compares the TU Delft V3 kite with the wind-tunnel loads of Poland et al. (2026) in angle of attack, from zero circulation and settled from attached and stalled flow, and in sideslip; `test/verification/test_v3_wind_tunnel.jl` checks every error it quotes. The polar split is documented with its sources.
 - `VSMSolution` holds everything the removed `solve` dictionary held, filled by every
   `solve!`: `lift`, `drag`, `side`, `cl`, `cd`, `cs`, `cl_distribution`,
   `cd_distribution`, `cs_distribution`, `alpha_uncorrected`, `va_ref_vec`, `q_ref`, `rey`,

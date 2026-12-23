@@ -421,6 +421,7 @@ include("panel.jl")
 include("body_aerodynamics.jl")
 include("wake.jl")
 include("solver.jl")
+include("separation.jl")
 include("stability.jl")
 
 include("plotting_helpers.jl")
