@@ -140,7 +140,9 @@ end
     @testset "loaded together, VortexStepMethod and MakieControlPlots clash in no name" begin
         user = Module()
         Core.eval(user, :(using VortexStepMethod, MakieControlPlots))
-        @test all(name -> isdefined(user, name), names(VortexStepMethod))
+        exported = filter(name -> Base.isexported(VortexStepMethod, name),
+                          names(VortexStepMethod))
+        @test all(name -> isdefined(user, name), exported)
         @test Core.eval(user, :(plot_polars([$vsm_solver], [$body_aero], ["VSM"];
             angle_range=[0.0, 5.0], is_save=false, is_show=false))) isa Figure
         @test Core.eval(user, :(plot_polars((alpha=[0.0, 4.0], cl=[0.1, 0.5])))) isa

@@ -7,6 +7,8 @@ add_section!
 refine!
 calculate_span
 calculate_projected_area
+section_twist_axis
+rotate_about_axis
 ```
 
 ## Surface aero (contour + Cp + cf) tables

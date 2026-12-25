@@ -36,6 +36,7 @@ export Solver, VSMSolution, linearize, solve!, solve_base!, calc_forces!
 export stability_derivatives, trim_angle
 export SolveFailure
 export add_section!, apparent_wind, set_va!, section_pitch_rate
+public rotate_about_axis, section_twist_axis
 export calculate_projected_area, calculate_span
 export MVec3
 

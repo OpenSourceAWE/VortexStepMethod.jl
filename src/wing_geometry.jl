@@ -603,61 +603,48 @@ function _panel_thetas_to_section_thetas!(section_thetas, panel_thetas)
 end
 
 """
+    rotate_about_axis(vector, axis, angle)
+
+`vector` rotated right-handed about the unit vector `axis` by `angle` [rad]. The
+component along `axis` is kept, so the length of `vector` is too.
+"""
+rotate_about_axis(vector, axis, angle) =
+    cos(angle) .* vector .+ sin(angle) .* cross(axis, vector) .+
+    ((1 - cos(angle)) * dot(axis, vector)) .* axis
+
+"""
+    section_twist_axis(sections, i)
+
+The unit spanwise axis section `i` of `sections` twists about, through its leading edge:
+the mean direction of the lines to the neighbouring leading edges, pointing towards the
+first section. The first and last section have one neighbour each.
+"""
+function section_twist_axis(sections, i)
+    leading_edge = SVector{3}(sections[i].LE_point)
+    axis = zero(leading_edge)
+    if i > firstindex(sections)
+        axis += normalize(SVector{3}(sections[i - 1].LE_point) - leading_edge)
+    end
+    if i < lastindex(sections)
+        axis += normalize(leading_edge - SVector{3}(sections[i + 1].LE_point))
+    end
+    return normalize(axis)
+end
+
+"""
     _apply_refined_section_thetas!(wing, section_thetas)
 
-Rotate each refined section's TE point around its LE point by the given per-section
-twist angle, using `wing.non_deformed_sections` as the reference geometry.
-
-The rotation is a full Rodrigues rotation about the spanwise axis. A swept or
-dihedral section has a chord component along that axis, and dropping the axial
-term would scale it by `cos(theta)`, shortening the chord and tilting it.
+Twist each refined section of `wing` by its angle [rad] in `section_thetas`: the
+trailing edge in `wing.non_deformed_sections` turns about the section's
+[`section_twist_axis`](@ref) by [`rotate_about_axis`](@ref).
 """
-function _apply_refined_section_thetas!(wing::Wing{P, T}, section_thetas) where {P, T}
-    local_y = zeros(MVector{3, T})
-    chord = zeros(MVector{3, T})
-    normal = zeros(MVector{3, T})
-    n_sec = wing.n_panels + 1
-
-    for i in 1:n_sec
-        theta = section_thetas[i]
-        section = wing.non_deformed_sections[i]
-        le = section.LE_point
-
-        # Spanwise axis: average of unit vectors to the left and right neighbour LE
-        # points so curvature does not bias the twist axis. Boundaries fall back to
-        # whichever side exists.
-        local_y .= zero(T)
-        if i > 1
-            le_prev = wing.non_deformed_sections[i - 1].LE_point
-            dx = le_prev[1] - le[1]
-            dy = le_prev[2] - le[2]
-            dz = le_prev[3] - le[3]
-            inv_n = 1 / sqrt(dx * dx + dy * dy + dz * dz)
-            local_y[1] += dx * inv_n
-            local_y[2] += dy * inv_n
-            local_y[3] += dz * inv_n
-        end
-        if i < n_sec
-            le_next = wing.non_deformed_sections[i + 1].LE_point
-            dx = le[1] - le_next[1]
-            dy = le[2] - le_next[2]
-            dz = le[3] - le_next[3]
-            inv_n = 1 / sqrt(dx * dx + dy * dy + dz * dz)
-            local_y[1] += dx * inv_n
-            local_y[2] += dy * inv_n
-            local_y[3] += dz * inv_n
-        end
-        inv_n = 1 / sqrt(local_y[1]^2 + local_y[2]^2 + local_y[3]^2)
-        local_y[1] *= inv_n
-        local_y[2] *= inv_n
-        local_y[3] *= inv_n
-
-        chord .= section.TE_point .- le
-        normal .= chord × local_y
-        axial = local_y ⋅ chord
-        @. wing.refined_sections[i].TE_point = le +
-            cos(theta) * chord - sin(theta) * normal +
-            (1 - cos(theta)) * axial * local_y
+function _apply_refined_section_thetas!(wing::Wing, section_thetas)
+    sections = wing.non_deformed_sections
+    for i in 1:(wing.n_panels + 1)
+        leading_edge = SVector{3}(sections[i].LE_point)
+        chord = SVector{3}(sections[i].TE_point) - leading_edge
+        wing.refined_sections[i].TE_point .= leading_edge .+
+            rotate_about_axis(chord, section_twist_axis(sections, i), section_thetas[i])
     end
     return nothing
 end
@@ -1532,7 +1519,7 @@ function refine_mesh_by_splitting_provided_sections!(
                 # Sections run +y to -y, so the pair fixes the axis sign on its own.
                 diff_vec = s_l.LE_point - s_r.LE_point
                 span_len = norm(diff_vec)
-                y_hat = diff_vec / span_len
+                y_hat = SVector{3}(diff_vec / span_len)
                 apply_billowing_to_pair!(
                     wing.refined_sections,
                     start_idx, idx - 1,
@@ -1563,26 +1550,6 @@ end
 
 
 """
-    rotated_te(le, te, y_hat, θ)
-
-Compute the trailing-edge position after rotating the chord
-vector `te - le` around `y_hat` by `θ` radians (Rodrigues).
-Returns an `SVector{3}` (stack-allocated, zero heap allocs).
-"""
-@inline function rotated_te(le, te, y_hat, θ)
-    c1 = te[1] - le[1]; c2 = te[2] - le[2]; c3 = te[3] - le[3]
-    ct = cos(θ); st = sin(θ)
-    cx1 = y_hat[2] * c3 - y_hat[3] * c2
-    cx2 = y_hat[3] * c1 - y_hat[1] * c3
-    cx3 = y_hat[1] * c2 - y_hat[2] * c1
-    d_y = c1 * y_hat[1] + c2 * y_hat[2] + c3 * y_hat[3]
-    k = (1 - ct) * d_y
-    SVector(le[1] + ct * c1 + st * cx1 + k * y_hat[1],
-            le[2] + ct * c2 + st * cx2 + k * y_hat[2],
-            le[3] + ct * c3 + st * cx3 + k * y_hat[3])
-end
-
-"""
     billowing_arc_length(sections, start_si, end_si, y_hat,
                          span_len, le_ref, te_left, te_right,
                          angle_max)
@@ -1602,12 +1569,12 @@ function billowing_arc_length(
     arc = 0.0
     for si in start_si:end_si
         sec = sections[si]
-        le = sec.LE_point; te = sec.TE_point
+        le = SVector{3}(sec.LE_point); te = SVector{3}(sec.TE_point)
         t = ((le[1] - le_ref[1]) * y_hat[1] +
              (le[2] - le_ref[2]) * y_hat[2] +
              (le[3] - le_ref[3]) * y_hat[3]) / span_len
         θ = -angle_max * sin(π * t)
-        cur = rotated_te(le, te, y_hat, θ)
+        cur = le + rotate_about_axis(te - le, y_hat, θ)
         d1 = cur[1] - p1; d2 = cur[2] - p2; d3 = cur[3] - p3
         arc += sqrt(d1 * d1 + d2 * d2 + d3 * d3)
         p1 = cur[1]; p2 = cur[2]; p3 = cur[3]
@@ -1675,13 +1642,12 @@ function apply_billowing_to_pair!(
     # Apply converged rotations in-place
     for si in start_si:end_si
         sec = sections[si]
-        le = sec.LE_point; te = sec.TE_point
+        le = SVector{3}(sec.LE_point); te = SVector{3}(sec.TE_point)
         t = ((le[1] - le_ref[1]) * y_hat[1] +
              (le[2] - le_ref[2]) * y_hat[2] +
              (le[3] - le_ref[3]) * y_hat[3]) / span_len
         θ = -angle_max * sin(π * t)
-        cur = rotated_te(le, te, y_hat, θ)
-        te[1] = cur[1]; te[2] = cur[2]; te[3] = cur[3]
+        sec.TE_point .= le .+ rotate_about_axis(te - le, y_hat, θ)
     end
     return nothing
 end
