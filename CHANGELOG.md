@@ -10,6 +10,7 @@
   `area_all_panels`, `projected_area`, `wing_span`, `aspect_ratio_projected`,
   `center_of_pressure` and `panel_cp_locations`. `calc_only_f_and_gamma` skips the
   projections, span and centers of pressure.
+- `section_twist_axis(sections, i)` and `rotate_about_axis(vector, axis, angle)` are the axis a wing section twists about and the rotation it twists by, so a structural model can turn its nodes with the aerodynamic sections.
 
 ### Changed
 

@@ -283,4 +283,30 @@ using Test
             @test maximum(abs.(twisted .- chords) ./ chords) < 1e-12
         end
     end
+
+    @testset "rotate_about_axis turns right-handed and keeps the axial part" begin
+        rotate = VortexStepMethod.rotate_about_axis
+        x, y, z = eachcol(Matrix(1.0I, 3, 3))
+        @test rotate(x, z, 0.0) == x
+        @test rotate(x, z, pi / 2) ≈ y
+        @test rotate(x, z, pi) ≈ -x
+        @test rotate(x + 2z, z, pi / 2) ≈ y + 2z
+    end
+
+    @testset "A section twists about the mean direction to its neighbours" begin
+        # The left bay is three times as long as the right one, which must not tilt the
+        # axis of the section between them.
+        wing = Wing(2; spanwise_distribution=UNCHANGED)
+        add_section!(wing, [0.0, 3.0, -3.0], [1.0, 3.0, -3.0], INVISCID)
+        add_section!(wing, [0.0, 0.0, 0.0], [1.0, 0.5, 0.0], INVISCID)
+        add_section!(wing, [0.0, -1.0, -1.0], [1.0, -1.0, -1.0], INVISCID)
+        refine!(wing)
+        axes = [VortexStepMethod.section_twist_axis(wing.non_deformed_sections, i)
+                for i in 1:3]
+        @test axes ≈ [[0, 1, -1] / sqrt(2), [0, 1, 0], [0, 1, 1] / sqrt(2)]
+
+        VortexStepMethod.unrefined_deform!(wing, fill(pi / 2, 3))
+        chords = [section.TE_point - section.LE_point for section in wing.refined_sections]
+        @test chords ≈ [[0, -1, -1] / sqrt(2), [0, 0.5, -1], [0, 1, -1] / sqrt(2)]
+    end
 end
